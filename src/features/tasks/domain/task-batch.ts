@@ -8,7 +8,7 @@ import {
 } from "./task";
 
 export const MAX_BATCH_TASKS = 500;
-const batchScopeSchema = z
+const batchIdsSchema = z
   .object({
     ids: z
       .array(z.uuid())
@@ -18,23 +18,67 @@ const batchScopeSchema = z
         (ids) => new Set(ids).size === ids.length,
         "Select each task only once.",
       ),
-    from_status: z.enum(STATUSES),
-    parent_id: z.uuid().nullable(),
   })
   .strict();
-export const taskMoveSchema = batchScopeSchema
+const batchStatusSchema = batchIdsSchema.extend({
+  from_status: z.enum(STATUSES),
+});
+export const taskFocusSchema = batchIdsSchema.extend({
+  focus_today: z.boolean(),
+});
+export type TaskFocus = z.infer<typeof taskFocusSchema>;
+export const taskMoveSchema = batchStatusSchema
   .extend({ to_status: z.enum(STATUSES) })
   .refine(
     (input) => input.from_status !== input.to_status,
     "Choose a different status.",
   );
 export type TaskMove = z.infer<typeof taskMoveSchema>;
-export const taskDeletionSchema = batchScopeSchema.extend({
+export const taskDeletionSchema = batchIdsSchema.extend({
   deleted_at: z.iso.datetime({ offset: true }),
   restore: z.boolean(),
 });
 export type TaskDeletion = z.infer<typeof taskDeletionSchema>;
-export const taskBatchSchema = z.union([taskMoveSchema, taskDeletionSchema]);
+export const taskBatchSchema = z.union([
+  taskMoveSchema,
+  taskDeletionSchema,
+  taskFocusSchema,
+]);
+
+export function applyTaskFocus(tasks: Task[], input: TaskFocus): Task[] {
+  const focus = taskFocusSchema.parse(input);
+  const ids = new Set(focus.ids);
+  if (
+    tasks.filter((task) => ids.has(task.id) && !task.deleted_at).length !==
+    ids.size
+  )
+    throw new Error(
+      "Selected tasks changed. Refresh your list and select them again.",
+    );
+  const now = new Date().toISOString();
+  return tasks.map((task) =>
+    ids.has(task.id)
+      ? applyTaskPatch(task, { focus_today: focus.focus_today }, now)
+      : task,
+  );
+}
+
+export function parseFocusedTasks(value: unknown, input: TaskFocus): Task[] {
+  const tasks = taskSchema.array().parse(value);
+  const ids = new Set(input.ids);
+  if (
+    tasks.length !== ids.size ||
+    new Set(tasks.map((task) => task.id)).size !== ids.size ||
+    tasks.some(
+      (task) =>
+        !ids.has(task.id) ||
+        task.focus_today !== input.focus_today ||
+        !!task.deleted_at,
+    )
+  )
+    throw new Error("Could not confirm the focus change. Refresh your list.");
+  return tasks;
+}
 
 function indexChildren(tasks: Task[]): Map<string, Task[]> {
   const children = new Map<string, Task[]>();
@@ -74,26 +118,30 @@ export function taskDeletionTargets(
   const deletion = taskDeletionSchema.parse(input);
   const ids = new Set(deletion.ids);
   const roots = tasks.filter((task) => ids.has(task.id));
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   const matches = (task: Task) =>
     deletion.restore
       ? !!task.deleted_at &&
         Date.parse(task.deleted_at) === Date.parse(deletion.deleted_at)
       : !task.deleted_at;
-  if (
-    roots.length !== ids.size ||
-    roots.some(
-      (task) =>
-        task.status !== deletion.from_status ||
-        task.parent_id !== deletion.parent_id ||
-        !matches(task),
-    )
-  )
+  if (roots.length !== ids.size || roots.some((task) => !matches(task)))
     throw new Error(
       "Selected tasks changed. Refresh your list and select them again.",
     );
   if (deletion.restore)
-    for (const root of roots)
-      validateTaskParent(tasks, root.id, root.parent_id);
+    for (const root of roots) {
+      let ancestorId = root.parent_id;
+      let hasSelectedAncestor = false;
+      while (ancestorId) {
+        if (ids.has(ancestorId)) {
+          hasSelectedAncestor = true;
+          break;
+        }
+        ancestorId = byId.get(ancestorId)?.parent_id ?? null;
+      }
+      if (!hasSelectedAncestor)
+        validateTaskParent(tasks, root.id, root.parent_id);
+    }
   const children = indexChildren(tasks.filter(matches));
   const targets = [...roots];
   for (let index = 0; index < targets.length; index++)
@@ -133,15 +181,11 @@ export function parseDeletedTasks(value: unknown, input: TaskDeletion): Task[] {
     byId.size !== tasks.length ||
     queue.length !== tasks.length ||
     input.ids.some((id) => !byId.has(id)) ||
-    tasks.some(
-      (task) =>
-        (roots.has(task.id) &&
-          (task.status !== input.from_status ||
-            task.parent_id !== input.parent_id)) ||
-        (input.restore
-          ? !!task.deleted_at
-          : !task.deleted_at ||
-            Date.parse(task.deleted_at) !== Date.parse(input.deleted_at)),
+    tasks.some((task) =>
+      input.restore
+        ? !!task.deleted_at
+        : !task.deleted_at ||
+          Date.parse(task.deleted_at) !== Date.parse(input.deleted_at),
     )
   )
     throw new Error("Could not confirm the task deletion. Refresh your list.");
@@ -154,12 +198,7 @@ export function applyTaskMove(tasks: Task[], input: TaskMove): Task[] {
   const selected = tasks.filter((task) => ids.has(task.id));
   if (
     selected.length !== ids.size ||
-    selected.some(
-      (task) =>
-        task.deleted_at ||
-        task.status !== move.from_status ||
-        task.parent_id !== move.parent_id,
-    )
+    selected.some((task) => task.deleted_at || task.status !== move.from_status)
   )
     throw new Error(
       "Selected tasks changed. Refresh your list and select them again.",
@@ -180,10 +219,7 @@ export function parseMovedTasks(value: unknown, input: TaskMove): Task[] {
     new Set(tasks.map((task) => task.id)).size !== ids.size ||
     tasks.some(
       (task) =>
-        !ids.has(task.id) ||
-        task.status !== input.to_status ||
-        task.parent_id !== input.parent_id ||
-        task.deleted_at,
+        !ids.has(task.id) || task.status !== input.to_status || task.deleted_at,
     )
   )
     throw new Error("Could not confirm the task move. Refresh your list.");

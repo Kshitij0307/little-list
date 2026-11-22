@@ -38,18 +38,28 @@ export function TaskListView() {
   const router = useRouter();
   const [status, setStatus] = useStatusQueryParam("status");
   const [focusToday, setFocusToday] = useFlagQueryParam("focus");
+  const [showCompletedChoice, setShowCompletedChoice] = useState<
+    boolean | null
+  >(null);
   const { tasks, loading, busy, error, create, listFilters, setListFilters } =
     useTaskContext();
   const { query } = listFilters;
+  const hasSearchQuery = !!query.trim();
+  const showCompleted = showCompletedChoice ?? hasSearchQuery;
   const changeFilters = (patch: {
     status?: TaskStatus;
     query?: string;
     focusToday?: boolean;
   }) => {
     if (patch.status !== undefined) setStatus(patch.status);
-    if (patch.focusToday !== undefined) setFocusToday(patch.focusToday);
-    if (patch.query !== undefined)
+    if (patch.focusToday !== undefined) {
+      setFocusToday(patch.focusToday);
+      if (!patch.focusToday) setShowCompletedChoice(null);
+    }
+    if (patch.query !== undefined) {
+      if (!!patch.query.trim() !== hasSearchQuery) setShowCompletedChoice(null);
       setListFilters((filters) => ({ ...filters, query: patch.query ?? "" }));
+    }
   };
   const [draft, setDraft] = useState("");
   const addInput = useRef<HTMLInputElement>(null);
@@ -80,7 +90,6 @@ export function TaskListView() {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   const roots = mainTasks(tasks);
-  const hasSearchQuery = !!query.trim();
   const showAllStatuses = focusToday || hasSearchQuery;
   const visible = sortTasksBy(
     tasks.filter(
@@ -89,6 +98,7 @@ export function TaskListView() {
         (!task.parent_id || showAllStatuses) &&
         (showAllStatuses || task.status === status) &&
         (!focusToday || task.focus_today) &&
+        (!focusToday || showCompleted || task.status !== "done") &&
         `${task.title} ${task.notes}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -96,9 +106,21 @@ export function TaskListView() {
     focusToday ? "status" : "manual",
   );
   const selectableVisible = showAllStatuses
-    ? []
+    ? visible
     : visible.filter((task) => !task.parent_id);
-  const scope = JSON.stringify([status, query, focusToday]);
+  const hasHiddenCompletedFocusTasks =
+    focusToday &&
+    !showCompleted &&
+    tasks.some(
+      (task) =>
+        !task.deleted_at &&
+        task.focus_today &&
+        task.status === "done" &&
+        `${task.title} ${task.notes}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    );
+  const scope = JSON.stringify([status, query, focusToday, showCompleted]);
   const selection = useTaskSelection(selectableVisible, scope);
 
   return (
@@ -153,12 +175,23 @@ export function TaskListView() {
             showAllStatuses && listStyles["list-actions-unified"],
           )}
         >
-          {!showAllStatuses && (
-            <TaskSelectionToggle
-              selection={selection}
-              idPrefix="task"
-              disabled={loading || busy || !selectableVisible.length}
-            />
+          <TaskSelectionToggle
+            selection={selection}
+            idPrefix="task"
+            disabled={loading || busy || !selectableVisible.length}
+          />
+          {focusToday && (
+            <button
+              type="button"
+              role="switch"
+              className={listStyles["completed-toggle"]}
+              aria-label="Show done tasks"
+              aria-checked={showCompleted}
+              onClick={() => setShowCompletedChoice(!showCompleted)}
+            >
+              <span className={listStyles["completed-switch"]} />
+              Show done tasks
+            </button>
           )}
           <Button
             variant="ghost"
@@ -180,7 +213,7 @@ export function TaskListView() {
           {focusToday
             ? hasSearchQuery
               ? "Focused tasks matching your search."
-              : "Focused tasks across all stages."
+              : "Tasks marked for today’s focus."
             : hasSearchQuery
               ? "Search across every status and subtask."
               : TAB_NOTES[status]}
@@ -262,28 +295,34 @@ export function TaskListView() {
               <h2>
                 {error
                   ? "Your list is waiting."
-                  : query
-                    ? "Nothing by that name."
-                    : focusToday
-                      ? "Choose a little focus."
-                      : status === "todo"
-                        ? "Good things start with a little list."
-                        : status === "in_progress"
-                          ? "Ready when you are."
-                          : "Your wins will live here."}
+                  : focusToday && hasHiddenCompletedFocusTasks
+                    ? "Completed focus tasks are hidden."
+                    : query
+                      ? "Nothing by that name."
+                      : focusToday
+                        ? "Choose a little focus."
+                        : status === "todo"
+                          ? "Good things start with a little list."
+                          : status === "in_progress"
+                            ? "Ready when you are."
+                            : "Your wins will live here."}
               </h2>
               <p>
                 {error
                   ? "Retry to load your saved tasks."
-                  : query
-                    ? "Try another search or check the other tabs."
-                    : focusToday
-                      ? "Open a task’s menu to add it to today’s focus."
-                      : status === "todo"
-                        ? "Add your first task above. Big plans or small errands—all welcome."
-                        : status === "in_progress"
-                          ? "Hit Start on a task in Todo to give it your attention."
-                          : "Complete a task and take a moment to enjoy the progress."}
+                  : focusToday && hasHiddenCompletedFocusTasks
+                    ? query
+                      ? "Matching done tasks are hidden. Turn on Show done tasks to include them."
+                      : "Turn on Show done tasks to revisit them."
+                    : query
+                      ? "Try another search or check the other tabs."
+                      : focusToday
+                        ? "Open a task’s menu to add it to today’s focus."
+                        : status === "todo"
+                          ? "Add your first task above. Big plans or small errands—all welcome."
+                          : status === "in_progress"
+                            ? "Hit Start on a task in Todo to give it your attention."
+                            : "Complete a task and take a moment to enjoy the progress."}
               </p>
               {!query && !focusToday && status !== "todo" && (
                 <Button

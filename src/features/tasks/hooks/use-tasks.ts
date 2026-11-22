@@ -18,6 +18,9 @@ import {
   applyTaskDeletion,
   taskDeletionSchema,
   type TaskDeletion,
+  applyTaskFocus,
+  taskFocusSchema,
+  type TaskFocus,
 } from "../domain/task-batch";
 import {
   applyLocalRankMove,
@@ -30,6 +33,7 @@ type UndoAction = { label: string } & (
   | { move: TaskMove }
   | { deletion: TaskDeletion; tasks: Task[] }
   | { reorder: TaskRankMove }
+  | { focus: TaskFocus }
 );
 const UNDO_DURATION_MS = 5_000;
 export type InitialTaskState = { tasks: Task[] } | { error: string };
@@ -185,8 +189,6 @@ export function useTasks(
       return remove(
         {
           ids: [id],
-          from_status: current.status,
-          parent_id: current.parent_id,
           deleted_at: patch.deleted_at,
           restore: false,
         },
@@ -273,6 +275,23 @@ export function useTasks(
           };
     });
 
+  const setFocus = (input: TaskFocus, undoing = false) =>
+    mutate(async () => {
+      const focus = taskFocusSchema.parse(input);
+      setTasks(applyTaskFocus(tasks, focus));
+      const saved = await gateway.setFocus(focus);
+      const byId = new Map(saved.map((task) => [task.id, task]));
+      setTasks((items) => items.map((task) => byId.get(task.id) ?? task));
+      return undoing
+        ? null
+        : {
+            label: focus.focus_today
+              ? "Added to Focus today"
+              : "Removed from Focus today",
+            focus: { ...focus, focus_today: !focus.focus_today },
+          };
+    });
+
   const reorder = (input: TaskRankMove, undoing = false) =>
     mutate(async () => {
       const ordered = sortTasks(
@@ -311,6 +330,7 @@ export function useTasks(
     update,
     move,
     remove,
+    setFocus,
     reorder,
     undoAction,
     undo: () =>
@@ -319,9 +339,11 @@ export function useTasks(
           ? remove(undoAction.deletion, undoAction.tasks)
           : "reorder" in undoAction
             ? reorder(undoAction.reorder, true)
-            : "move" in undoAction
-              ? move(undoAction.move, true)
-              : update(undoAction.id, undoAction.patch, "Undone", true)
+            : "focus" in undoAction
+              ? setFocus(undoAction.focus, true)
+              : "move" in undoAction
+                ? move(undoAction.move, true)
+                : update(undoAction.id, undoAction.patch, "Undone", true)
         : Promise.resolve(false),
     dismissUndo: () => setUndoAction(null),
   };

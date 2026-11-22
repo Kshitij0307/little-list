@@ -194,6 +194,27 @@ it("selects a calendar date and saves it in the task date format", async () => {
   );
 });
 
+it("keeps the calendar height constant when changing months", () => {
+  render(
+    <TaskForm
+      task={{ ...task, due_date: "2026-02-01" }}
+      busy={false}
+      onSave={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Due date" }));
+
+  const calendar = screen.getByRole("dialog", { name: "Choose due date" });
+  const getWeekCount = () => (calendar.children[1].childElementCount - 7) / 7;
+  expect(getWeekCount()).toBe(6);
+
+  for (const month of ["March 2026", "April 2026", "May 2026"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(screen.getByText(month)).toBeTruthy();
+    expect(getWeekCount()).toBe(6);
+  }
+});
+
 it("keeps the calendar within its compressed details panel", () => {
   const { container } = render(
     <div data-overlay-boundary>

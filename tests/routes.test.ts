@@ -10,6 +10,7 @@ import {
   moveTasks,
   TaskConflictError,
   deleteTasks,
+  focusTasks,
 } from "../src/features/tasks/server/repository";
 import { createTaskSchema, makeTask } from "../src/features/tasks/domain/task";
 
@@ -19,6 +20,7 @@ vi.mock("../src/features/tasks/server/repository", () => ({
   updateTask: vi.fn(),
   moveTasks: vi.fn(),
   deleteTasks: vi.fn(),
+  focusTasks: vi.fn(),
   TaskConflictError: class extends Error {},
   TaskRepositoryError: class extends Error {},
 }));
@@ -46,11 +48,14 @@ describe("task API", () => {
     const scope = {
       ids: Array.from({ length: 500 }, () => crypto.randomUUID()),
       from_status: "todo",
-      parent_id: task.id,
     };
-    const move = { ...scope, to_status: "done" };
+    const move = {
+      ids: scope.ids,
+      from_status: scope.from_status,
+      to_status: "done",
+    };
     const deletion = {
-      ...scope,
+      ids: scope.ids,
       deleted_at: "2026-10-27T10:00:00.000Z",
       restore: false,
     };
@@ -64,8 +69,6 @@ describe("task API", () => {
   it("routes soft deletion and restore through the validated batch API", async () => {
     const deletion = {
       ids: [task.id],
-      from_status: "todo",
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00.000Z",
       restore: false,
     };
@@ -81,12 +84,22 @@ describe("task API", () => {
     ).toBe(400);
     expect(deleteTasks).toHaveBeenCalledOnce();
   });
+  it("routes a bulk focus change through the validated batch API", async () => {
+    const focus = { ids: [task.id], focus_today: true };
+    vi.mocked(focusTasks).mockResolvedValue([{ ...task, focus_today: true }]);
+    expect((await batchPatch(request(focus, "PATCH"))).status).toBe(200);
+    expect(focusTasks).toHaveBeenCalledWith(focus);
+    expect(moveTasks).not.toHaveBeenCalled();
+    expect(deleteTasks).not.toHaveBeenCalled();
+    expect(
+      (await batchPatch(request({ ...focus, ids: [] }, "PATCH"))).status,
+    ).toBe(400);
+  });
   it("validates batches, blocks cross-site writes and reports stale selections", async () => {
     const move = {
       ids: [task.id],
       from_status: "todo",
       to_status: "done",
-      parent_id: null,
     };
     expect(
       (await batchPatch(request({ ...move, ids: [] }, "PATCH"))).status,

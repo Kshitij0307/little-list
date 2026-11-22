@@ -16,6 +16,9 @@ import {
   parseDeletedTasks,
   taskDeletionSchema,
   type TaskDeletion,
+  parseFocusedTasks,
+  taskFocusSchema,
+  type TaskFocus,
 } from "../domain/task-batch";
 import { taskRankMoveSchema, type TaskRankMove } from "../domain/task-rank";
 
@@ -42,10 +45,8 @@ export async function reorderTask(input: TaskRankMove) {
 export async function deleteTasks(input: TaskDeletion) {
   const deletion = taskDeletionSchema.parse(input);
   const { client } = await requireTaskSession();
-  const { data, error } = await client.rpc("delete_tasks", {
+  const { data, error } = await client.rpc("delete_tasks_anywhere", {
     task_ids: deletion.ids,
-    from_status: deletion.from_status,
-    task_parent_id: deletion.parent_id,
     deletion_time: deletion.deleted_at,
     restoring: deletion.restore,
   });
@@ -61,11 +62,10 @@ export async function deleteTasks(input: TaskDeletion) {
 export async function moveTasks(input: TaskMove) {
   const move = taskMoveSchema.parse(input);
   const { client } = await requireTaskSession();
-  const { data, error } = await client.rpc("move_tasks", {
+  const { data, error } = await client.rpc("move_tasks_across_lists", {
     task_ids: move.ids,
     from_status: move.from_status,
     to_status: move.to_status,
-    task_parent_id: move.parent_id,
   });
   if (error?.code === "23514")
     throw new TaskConflictError(
@@ -74,6 +74,21 @@ export async function moveTasks(input: TaskMove) {
   if (error)
     throw new TaskRepositoryError("Unable to move the selected tasks.");
   return parseMovedTasks(data, move);
+}
+
+export async function focusTasks(input: TaskFocus) {
+  const focus = taskFocusSchema.parse(input);
+  const { client } = await requireTaskSession();
+  const { data, error } = await client.rpc("focus_tasks", {
+    task_ids: focus.ids,
+    focused: focus.focus_today,
+  });
+  if (error?.code === "23514")
+    throw new TaskConflictError(
+      "Selected tasks changed. Refresh your list and select them again.",
+    );
+  if (error) throw new TaskRepositoryError("Unable to update focus today.");
+  return parseFocusedTasks(data, focus);
 }
 
 export async function listTasks(

@@ -28,6 +28,7 @@ const gateway = vi.hoisted(() => ({
   update: vi.fn(),
   move: vi.fn(),
   remove: vi.fn(),
+  setFocus: vi.fn(),
   reorder: vi.fn(),
 }));
 vi.mock("../src/features/tasks/client/task-gateway", () => ({
@@ -158,6 +159,111 @@ it("restores the focus filter from the URL and preserves it across status change
   fireEvent.click(focus);
   expect(window.location.search).toBe("?view=compact&focus=true");
   expect(screen.getByText("Focused step")).toBeTruthy();
+});
+
+it("hides completed focused tasks until Show done tasks is enabled", () => {
+  const completedFocusTask = {
+    ...second,
+    title: "Finished focus task",
+    status: "done" as const,
+    focus_today: true,
+  };
+  window.history.replaceState(null, "", "/?focus=true");
+
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{
+        tasks: [{ ...first, focus_today: true }, completedFocusTask],
+      }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+
+  const showCompleted = screen.getByRole("switch", {
+    name: "Show done tasks",
+  });
+  expect(showCompleted.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText("First")).toBeTruthy();
+  expect(screen.queryByText("Finished focus task")).toBeNull();
+
+  fireEvent.click(showCompleted);
+  expect(showCompleted.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("Finished focus task")).toBeTruthy();
+
+  fireEvent.click(showCompleted);
+  expect(screen.queryByText("Finished focus task")).toBeNull();
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Finished focus task" },
+  });
+  expect(showCompleted.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("Finished focus task")).toBeTruthy();
+
+  fireEvent.click(showCompleted);
+  expect(showCompleted.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByText("Finished focus task")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Finished focus" },
+  });
+  expect(showCompleted.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByText("Finished focus task")).toBeNull();
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "" },
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Finished focus" },
+  });
+  expect(showCompleted.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText("Finished focus task")).toBeTruthy();
+});
+
+it("shows the focus marker on completed tasks that still belong to Focus today", () => {
+  window.history.replaceState(null, "", "/?status=done");
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{
+        tasks: [{ ...first, status: "done", focus_today: true }],
+      }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+  expect(
+    screen.getByRole("img", { name: "Marked as today’s focus" }),
+  ).toBeTruthy();
+});
+
+it("explains when every focused task is completed and hidden", () => {
+  const completedFocusTask = {
+    ...second,
+    title: "Finished focus task",
+    status: "done" as const,
+    focus_today: true,
+  };
+  window.history.replaceState(null, "", "/?focus=true");
+
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [completedFocusTask] }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+
+  expect(screen.getByText("Completed focus tasks are hidden.")).toBeTruthy();
+  expect(
+    screen.getByText("Turn on Show done tasks to revisit them."),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", { name: "Show done tasks" }));
+  expect(screen.getByText("Finished focus task")).toBeTruthy();
 });
 
 it("restores the selected subtask tab from the task route status parameter", () => {
@@ -309,6 +415,83 @@ it("requires a touch hold, lifts the task, and suppresses opening after release"
   }
 });
 
+it("keeps a dragged task under the pointer when the page scrolls", () => {
+  const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+  Object.defineProperty(window, "scrollY", {
+    configurable: true,
+    value: 100,
+  });
+  class TestPointerEvent extends MouseEvent {
+    pointerId: number;
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+      this.pointerType = init.pointerType ?? "";
+    }
+  }
+  vi.stubGlobal("PointerEvent", TestPointerEvent);
+  try {
+    render(
+      <TasksProvider
+        mode="cloud"
+        userId="owner"
+        initialState={{ tasks: [first, second] }}
+      >
+        <TaskListView />
+      </TasksProvider>,
+    );
+    const body = screen.getByRole("button", { name: "Edit First" });
+    Object.assign(body, { setPointerCapture: vi.fn() });
+    const row = body.closest("[data-task-row]")!;
+    const secondRow = screen
+      .getByRole("button", { name: "Edit Second" })
+      .closest("[data-task-row]")!;
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+      top: 50,
+      height: 100,
+    } as DOMRect);
+    vi.spyOn(secondRow, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      height: 100,
+    } as DOMRect);
+
+    fireEvent.pointerDown(body, {
+      button: 0,
+      pointerId: 11,
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(body, {
+      pointerId: 11,
+      pointerType: "mouse",
+      clientX: 105,
+      clientY: 130,
+    });
+    expect((row as HTMLElement).style.getPropertyValue("--drag-offset-y")).toBe(
+      "30px",
+    );
+
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 240,
+    });
+    fireEvent.scroll(window);
+
+    expect((row as HTMLElement).style.getPropertyValue("--drag-offset-y")).toBe(
+      "170px",
+    );
+    expect(secondRow.getAttribute("data-shift")).toBe("up");
+    fireEvent.pointerCancel(row.closest("ul")!, { pointerId: 11 });
+  } finally {
+    vi.unstubAllGlobals();
+    if (originalScrollY)
+      Object.defineProperty(window, "scrollY", originalScrollY);
+    else delete (window as { scrollY?: number }).scrollY;
+  }
+});
+
 it("uses the animated insertion slot when dropping between adjacent tasks", async () => {
   class TestPointerEvent extends MouseEvent {
     pointerId: number;
@@ -420,8 +603,6 @@ it.each([false, true])(
               void (bulk
                 ? remove({
                     ids: [first.id],
-                    from_status: "todo",
-                    parent_id: null,
                     deleted_at: "2026-10-27T10:00:00Z",
                     restore: false,
                   })
@@ -564,7 +745,6 @@ it.each([false, true])(
       ids: [first.id, second.id],
       from_status: "todo",
       to_status: "done",
-      parent_id: parentId,
     });
     await waitFor(() =>
       expect(
@@ -581,7 +761,6 @@ it.each([false, true])(
       ids: [first.id, second.id],
       from_status: "done",
       to_status: "todo",
-      parent_id: parentId,
     });
     expect(gateway.move).toHaveBeenCalledTimes(2);
   },
@@ -646,7 +825,261 @@ it("searches active subtasks and shows their parent context", () => {
   expect(
     screen.queryByRole("button", { name: "Edit Find this deleted step" }),
   ).toBeNull();
-  expect(screen.queryByRole("button", { name: "Select tasks" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Select tasks" })).toBeTruthy();
+});
+
+it("adds selected home tasks to Focus today and supports undo", async () => {
+  gateway.setFocus.mockImplementation(async ({ ids, focus_today }) =>
+    [first, second]
+      .filter((task) => ids.includes(task.id))
+      .map((task) => ({
+        ...task,
+        focus_today,
+      })),
+  );
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [first, second] }}
+    >
+      <TaskListView />
+      <UndoControl />
+    </TasksProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(screen.queryByRole("button", { name: "Remove focus" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    2,
+  );
+  fireEvent.click(
+    screen.getAllByRole("button", { name: /^Focus today$/ }).at(-1)!,
+  );
+  await waitFor(() =>
+    expect(gateway.setFocus).toHaveBeenCalledWith({
+      ids: expect.arrayContaining([first.id, second.id]),
+      focus_today: true,
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Undo batch" }));
+  await waitFor(() =>
+    expect(gateway.setFocus).toHaveBeenCalledWith({
+      ids: expect.arrayContaining([first.id, second.id]),
+      focus_today: false,
+    }),
+  );
+});
+
+it("removes focus from mixed-status results without offering an invalid status move", async () => {
+  const focusedTodo = { ...first, focus_today: true };
+  const focusedProgress = { ...progress, focus_today: true };
+  gateway.setFocus.mockImplementation(async ({ ids, focus_today }) =>
+    [focusedTodo, focusedProgress]
+      .filter((task) => ids.includes(task.id))
+      .map((task) => ({ ...task, focus_today })),
+  );
+  window.history.replaceState(null, "", "/?focus=true");
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [focusedTodo, focusedProgress] }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(screen.queryByRole("button", { name: "Move selected" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Delete selected" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    1,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove focus" }));
+  await waitFor(() =>
+    expect(gateway.setFocus).toHaveBeenCalledWith({
+      ids: expect.arrayContaining([first.id, progress.id]),
+      focus_today: false,
+    }),
+  );
+});
+
+it("shows a bulk focus action only when every selected task needs that change", () => {
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [first, { ...second, focus_today: true }] }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select First" }));
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    2,
+  );
+  expect(screen.queryByRole("button", { name: "Remove focus" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Second" }));
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    1,
+  );
+  expect(screen.queryByRole("button", { name: "Remove focus" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select First" }));
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    1,
+  );
+  expect(screen.getByRole("button", { name: "Remove focus" })).toBeTruthy();
+});
+
+it.each([false, true])(
+  "uses the same focus action rule in subtask lists (focused=%s)",
+  (focused) => {
+    const children = [first, second].map((task) => ({
+      ...task,
+      parent_id: progress.id,
+      focus_today: focused,
+    }));
+    render(
+      <TasksProvider
+        mode="cloud"
+        userId="owner"
+        initialState={{ tasks: [progress, ...children] }}
+      >
+        <SubtaskSection taskId={progress.id} onOpenTask={vi.fn()} />
+      </TasksProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(!!screen.queryByRole("button", { name: "Focus today" })).toBe(
+      !focused,
+    );
+    expect(!!screen.queryByRole("button", { name: "Remove focus" })).toBe(
+      focused,
+    );
+  },
+);
+
+it("allows a same-status search selection to move and a mixed search selection to focus", async () => {
+  const matchingProgress = { ...progress, title: "Find progress" };
+  const matchingTodo = { ...first, title: "Find todo" };
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [matchingProgress, matchingTodo] }}
+    >
+      <TaskListView />
+    </TasksProvider>,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Find" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Find todo" }));
+  expect(screen.getByRole("button", { name: "Move selected" })).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Select Find progress" }),
+  );
+  expect(screen.queryByRole("button", { name: "Move selected" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Focus today$/ })).toHaveLength(
+    2,
+  );
+});
+
+it("moves main and subtask search results together when their statuses match", async () => {
+  const root = { ...first, title: "Find main" };
+  const child = { ...second, title: "Find step", parent_id: first.id };
+  gateway.move.mockImplementation(async (input: TaskMove) =>
+    [root, child].map((task) => ({ ...task, status: input.to_status })),
+  );
+  render(
+    <TasksProvider
+      mode="cloud"
+      userId="owner"
+      initialState={{ tasks: [root, child] }}
+    >
+      <TaskListView />
+      <UndoControl />
+    </TasksProvider>,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Find" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(screen.getByRole("button", { name: "Move selected" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Delete selected" })).toBeTruthy();
+  await destination("Done");
+  fireEvent.click(screen.getByRole("button", { name: "Move selected" }));
+  await waitFor(() =>
+    expect(gateway.move).toHaveBeenCalledWith({
+      ids: expect.arrayContaining([first.id, second.id]),
+      from_status: "todo",
+      to_status: "done",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Undo batch" }));
+  await waitFor(() =>
+    expect(gateway.move).toHaveBeenLastCalledWith({
+      ids: expect.arrayContaining([first.id, second.id]),
+      from_status: "done",
+      to_status: "todo",
+    }),
+  );
+});
+
+it("deletes mixed-status search results including a selected parent and child with one undo", async () => {
+  const root = { ...first, title: "Find main" };
+  const child = {
+    ...second,
+    title: "Find step",
+    parent_id: first.id,
+    status: "done" as const,
+  };
+  const unrelated = { ...progress, title: "Find separate" };
+  let stored = [root, child, unrelated];
+  gateway.remove.mockImplementation(async (input: TaskDeletion) => {
+    stored = applyTaskDeletion(stored, input);
+    return stored;
+  });
+  render(
+    <TasksProvider mode="cloud" userId="owner" initialState={{ tasks: stored }}>
+      <TaskListView />
+      <UndoControl />
+    </TasksProvider>,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Search tasks" }), {
+    target: { value: "Find" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Select tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(screen.queryByRole("button", { name: "Move selected" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+  await waitFor(() =>
+    expect(gateway.remove).toHaveBeenCalledWith({
+      ids: expect.arrayContaining([root.id, child.id, unrelated.id]),
+      deleted_at: expect.any(String),
+      restore: false,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Edit Find main" })).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Undo batch" }));
+  await screen.findByRole("button", { name: "Edit Find main" });
+  expect(screen.getByRole("button", { name: "Edit Find step" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Edit Find separate" }),
+  ).toBeTruthy();
+  expect(gateway.remove).toHaveBeenCalledTimes(2);
+  expect(gateway.remove.mock.calls[1][0]).toMatchObject({
+    ids: expect.arrayContaining([root.id, child.id, unrelated.id]),
+    restore: true,
+  });
 });
 
 it("counts only unfinished subtasks in task rows", () => {
@@ -800,8 +1233,6 @@ it.each([false, true])(
     const deletion = gateway.remove.mock.calls[0][0];
     expect(deletion).toMatchObject({
       ids: [first.id, second.id],
-      from_status: "todo",
-      parent_id: parentId,
       restore: false,
     });
     expect(screen.queryByRole("button", { name: "Edit First" })).toBeNull();

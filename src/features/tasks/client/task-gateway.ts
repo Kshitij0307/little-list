@@ -18,6 +18,10 @@ import {
   taskDeletionTargets,
   repairDeletedTaskTrees,
   type TaskDeletion,
+  applyTaskFocus,
+  parseFocusedTasks,
+  taskFocusSchema,
+  type TaskFocus,
 } from "../domain/task-batch";
 import {
   applyLocalRankMove,
@@ -34,6 +38,7 @@ export interface TaskGateway {
   update(id: string, input: TaskPatch): Promise<Task>;
   move(input: TaskMove): Promise<Task[]>;
   remove(input: TaskDeletion): Promise<Task[]>;
+  setFocus(input: TaskFocus): Promise<Task[]>;
   reorder(input: TaskRankMove): Promise<Task>;
 }
 
@@ -164,6 +169,16 @@ export function createGateway(mode: StorageMode): TaskGateway {
           deletion,
         );
       },
+      setFocus: async (input) => {
+        const focus = taskFocusSchema.parse(input);
+        return parseFocusedTasks(
+          await request("/api/tasks/batch", {
+            method: "PATCH",
+            body: JSON.stringify(focus),
+          }),
+          focus,
+        );
+      },
       reorder: async (input) =>
         taskSchema.parse(
           await request("/api/tasks/reorder", {
@@ -230,8 +245,6 @@ export function createGateway(mode: StorageMode): TaskGateway {
       ) {
         const deletion = taskDeletionSchema.parse({
           ids: [id],
-          from_status: task.status,
-          parent_id: task.parent_id,
           deleted_at: input.deleted_at ?? current.deleted_at,
           restore: input.deleted_at === null,
         });
@@ -264,6 +277,12 @@ export function createGateway(mode: StorageMode): TaskGateway {
       const tasks = applyTaskDeletion(current, deletion);
       writeLocal(tasks);
       return tasks.filter((task) => ids.has(task.id));
+    },
+    setFocus: async (input) => {
+      const focus = taskFocusSchema.parse(input);
+      const tasks = applyTaskFocus(readLocal(), focus);
+      writeLocal(tasks);
+      return tasks.filter((task) => focus.ids.includes(task.id));
     },
     reorder: async (input) => {
       const result = applyLocalRankMove(readLocal(), input);

@@ -231,7 +231,7 @@ export function TaskRow({
             <span className={rowStyles["task-note"]}>{task.notes}</span>
           )}
           {(dateLabel ||
-            (task.focus_today && !done) ||
+            task.focus_today ||
             subtaskCount > 0 ||
             parentTitle ||
             showStatus) && (
@@ -266,7 +266,7 @@ export function TaskRow({
                       : dateLabel}
                 </span>
               )}
-              {task.focus_today && !done && !focusView && (
+              {task.focus_today && !focusView && (
                 <span
                   className={rowStyles["focus-meta"]}
                   role="img"

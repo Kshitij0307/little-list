@@ -6,13 +6,13 @@ Little List is a calm, responsive task manager for capturing everyday work witho
 
 - Organize tasks across **Todo**, **In progress**, and **Done**.
 - Move tasks between statuses while preserving their details.
-- Select multiple tasks within one status tab and move or soft-delete them together, including in subtask lists. Selection uses the existing circle while normal completion stays unchanged; one Undo reverses a batch. On the main list, Select tasks sits beside Focus today.
+- Select tasks in the main tabs, Focus today, and search. Move tasks that share a status together even when they belong to different parent lists. Add or remove Focus today when every selected task has the same focus setting. Delete selected tasks across statuses and parent lists, including their subtasks. One Undo reverses a batch.
 - Add notes, an optional web link, due dates, pins, and a **Focus today** flag.
 - Save a post, reel, article, or other web page with context in its task notes, then open the saved link from task details. Links work on subtasks too.
 - Open every task at its own shareable `/tasks/[id]` route.
 - Break work into nested subtasks or move an existing task beneath another task.
 - Track each task's subtasks in their own Todo, In progress, and Done tabs.
-- Search task titles and notes within the active status.
+- Search task titles and notes across task statuses and subtasks.
 - Pin important tasks and manually arrange pinned and regular tasks separately.
 - Undo recent additions, edits, moves, and deletions.
 - Export the current task list as JSON.
@@ -67,7 +67,11 @@ Browser-local tasks are not automatically copied to Supabase. Existing cloud tas
 
 For task links on an existing cloud database, review and apply [the task links migration](supabase/migrations/202610270001_add_task_links.sql) before using this version. It adds an optional `link_url` column and allows authenticated users to update it under the existing ownership policies. Older tasks keep their notes and have no link until one is added. Local mode needs no database migration. Links accept full HTTP or HTTPS URLs; remove a saved link by clearing the field and saving.
 
-Cloud bulk moves and deletion require [the batch actions migration](supabase/migrations/202610270002_batch_task_status.sql). Its transactions lock and validate the selected rows under the existing ownership policies before changing anything. Stale, inaccessible, or out-of-scope selections fail as a whole. Undo checks the selected roots’ deletion timestamp, status, and parent, then restores the descendants marked by that same deletion. Local mode saves the batch in one browser-storage write. If an earlier version of this batch migration is already installed, rerun the updated script to add the deletion operation.
+Cloud bulk moves and deletion require [the batch actions migration](supabase/migrations/202610270002_batch_task_status.sql). Its transactions lock and validate the selected rows under the existing ownership policies before changing anything. Stale or inaccessible selections fail as a whole. Local mode saves the batch in one browser-storage write. Apply only migrations that your cloud database does not already have, in filename order.
+
+Moving a same-status selection across parent lists and changing Focus today in bulk require [the move and focus migration](supabase/migrations/202611220001_bulk_move_and_focus.sql). Apply it before deploying code that calls these operations. Both functions validate the full selection and update it in one database transaction; the migration does not rewrite existing tasks.
+
+Deleting a selection across statuses and parent lists in cloud mode requires [the unrestricted batch deletion migration](supabase/migrations/202611220002_delete_tasks_anywhere.sql). Apply it after the cascading deletion migration and before deploying code that calls it. It updates only selected roots without a selected ancestor, lets the existing trigger include their active descendants, and restores the batch with one Undo. Previously deleted branches stay deleted.
 
 Cloud pinning and manual ordering require [the pin and rank migration](supabase/migrations/202611050001_pin_and_rank_tasks.sql). It preserves existing stars as pins, gives every task a compact sortable rank, and adds the authenticated move operation. Normal creates, status changes, parent changes, pin changes, and reorders update only the affected task. Local mode upgrades older browser data automatically and needs no migration.
 

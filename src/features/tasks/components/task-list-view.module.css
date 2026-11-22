@@ -56,6 +56,62 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
+.completed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.completed-toggle:hover {
+  background: var(--surface-alt);
+}
+.completed-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.completed-switch {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-alt);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.completed-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.completed-toggle[aria-checked="true"] .completed-switch {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.completed-toggle[aria-checked="true"] .completed-switch::after {
+  background: var(--accent-text);
+  transform: translateX(14px);
+}
 .list-actions {
   display: flex;
   align-items: center;
@@ -140,8 +196,19 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  .list-actions-unified .focus-filter {
-    grid-column: 2;
+  .list-actions-unified {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .list-actions-unified > button:not(.completed-toggle) {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+  }
+  .list-actions-unified .completed-toggle {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: center;
   }
   .quick-add {
     margin: 15px;
@@ -193,5 +260,10 @@
   }
   .task-list {
     padding: 0 15px 12px;
+  }
+}
+@media (max-width: 360px) {
+  .list-actions-unified > button:not(.completed-toggle) {
+    flex-basis: 100%;
   }
 }

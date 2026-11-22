@@ -6,6 +6,8 @@ import {
   applyTaskDeletion,
   parseDeletedTasks,
   taskDeletionSchema,
+  applyTaskFocus,
+  parseFocusedTasks,
 } from "../src/features/tasks/domain/task-batch";
 import {
   STATUSES,
@@ -29,8 +31,42 @@ const move = {
   ids: [first.id, second.id],
   from_status: "todo" as const,
   to_status: "done" as const,
-  parent_id: null,
 };
+
+it("updates focus for mixed-status and nested tasks without changing their list scope", () => {
+  const child = { ...second, status: "done" as const, parent_id: first.id };
+  const input = { ids: [first.id, child.id], focus_today: true };
+  const result = applyTaskFocus([first, child], input);
+  expect(result.map((task) => task.focus_today)).toEqual([true, true]);
+  expect(result.map((task) => [task.status, task.parent_id])).toEqual([
+    [first.status, null],
+    [child.status, first.id],
+  ]);
+  expect(parseFocusedTasks(result, input)).toHaveLength(2);
+  expect(() => applyTaskFocus([first], input)).toThrow(
+    /Selected tasks changed/,
+  );
+  expect(() => parseFocusedTasks([result[0]], input)).toThrow(/confirm/);
+});
+
+it("persists a mixed-scope focus selection in one local write", async () => {
+  const child = { ...second, status: "done" as const, parent_id: first.id };
+  let stored = JSON.stringify([first, child]);
+  const setItem = vi.fn((_key: string, value: string) => {
+    stored = value;
+  });
+  vi.stubGlobal("localStorage", { getItem: () => stored, setItem });
+  try {
+    const saved = await createGateway("local").setFocus({
+      ids: [first.id, child.id],
+      focus_today: true,
+    });
+    expect(saved.map((task) => task.focus_today)).toEqual([true, true]);
+    expect(setItem).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("batch status moves", () => {
   it("repairs legacy browser orphans once without reviving old deleted branches", async () => {
@@ -122,8 +158,6 @@ describe("batch status moves", () => {
     ];
     const input = taskDeletionSchema.parse({
       ids: [first.id],
-      from_status: "todo",
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00Z",
       restore: false,
     });
@@ -160,11 +194,67 @@ describe("batch status moves", () => {
       applyTaskDeletion(deleted, {
         ...input,
         ids: [child.id],
-        from_status: "done",
-        parent_id: first.id,
         restore: true,
       }),
     ).toThrow("Parent task not found");
+  });
+
+  it("deletes selected ancestors and descendants from mixed lists once and restores only this batch", async () => {
+    const child = { ...second, status: "done" as const, parent_id: first.id };
+    const grandchild = {
+      ...second,
+      id: crypto.randomUUID(),
+      status: "in_progress" as const,
+      parent_id: child.id,
+    };
+    const unrelated = {
+      ...second,
+      id: crypto.randomUUID(),
+      status: "in_progress" as const,
+    };
+    const previouslyDeleted = {
+      ...second,
+      id: crypto.randomUUID(),
+      parent_id: first.id,
+      deleted_at: "2026-10-24T00:00:00Z",
+    };
+    const original = [first, child, grandchild, unrelated, previouslyDeleted];
+    const deletion = taskDeletionSchema.parse({
+      ids: [first.id, child.id, unrelated.id],
+      deleted_at: "2026-10-27T10:00:00Z",
+      restore: false,
+    });
+    let stored = JSON.stringify(original);
+    const setItem = vi.fn((_key: string, value: string) => {
+      stored = value;
+    });
+    vi.stubGlobal("localStorage", { getItem: () => stored, setItem });
+    try {
+      const gateway = createGateway("local");
+      const deleted = await gateway.remove(deletion);
+      expect(deleted.map((task) => task.id)).toEqual([
+        first.id,
+        child.id,
+        grandchild.id,
+        unrelated.id,
+      ]);
+      expect(setItem).toHaveBeenCalledOnce();
+      expect(parseDeletedTasks(deleted, deletion)).toHaveLength(4);
+      expect((await gateway.list()).tasks).toEqual([]);
+      const restored = await gateway.remove({ ...deletion, restore: true });
+      expect(restored).toHaveLength(4);
+      expect(setItem).toHaveBeenCalledTimes(2);
+      expect((await gateway.list()).tasks.map((task) => task.id)).toEqual(
+        original.slice(0, 4).map((task) => task.id),
+      );
+      expect(
+        JSON.parse(stored).find(
+          (task: { id: string }) => task.id === previouslyDeleted.id,
+        ).deleted_at,
+      ).toBe(previouslyDeleted.deleted_at);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("supports trees larger than the root selection limit and direct local deletion", async () => {
@@ -198,8 +288,6 @@ describe("batch status moves", () => {
       expect((await gateway.list()).tasks).toHaveLength(1003);
       const input = taskDeletionSchema.parse({
         ids: [first.id],
-        from_status: "todo",
-        parent_id: null,
         deleted_at: deletionTime,
         restore: false,
       });
@@ -217,8 +305,6 @@ describe("batch status moves", () => {
     const ids = Array.from({ length: 500 }, () => crypto.randomUUID());
     const deletion = {
       ids,
-      from_status: "todo",
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00.000Z",
       restore: false,
     };
@@ -241,8 +327,6 @@ describe("batch status moves", () => {
   it("validates the complete cloud deletion response before accepting success", async () => {
     const deletion = taskDeletionSchema.parse({
       ids: [first.id, second.id],
-      from_status: "todo",
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00.000Z",
       restore: false,
     });
@@ -250,7 +334,7 @@ describe("batch status moves", () => {
     for (const invalid of [
       saved.slice(0, 1),
       [saved[0], saved[0]],
-      [saved[0], { ...saved[1], parent_id: first.id }],
+      [saved[0], { ...saved[1], id: crypto.randomUUID() }],
       [saved[0], { ...saved[1], deleted_at: null }],
       [saved[0], { ...saved[1], deleted_at: "2026-10-27T11:00:00.000Z" }],
     ])
@@ -276,8 +360,6 @@ describe("batch status moves", () => {
     const tasks = [first, second, child];
     const deletion = taskDeletionSchema.parse({
       ids: [first.id, second.id],
-      from_status: "todo",
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00.000Z",
       restore: false,
     });
@@ -351,10 +433,9 @@ describe("batch status moves", () => {
         expect(result[2]).toEqual(child);
       });
     }
-  it("rejects mixed tabs, mixed parents, deleted or missing tasks before writing", () => {
+  it("rejects mixed statuses, deleted or missing tasks before writing", () => {
     for (const changed of [
       { ...second, status: "done" as const },
-      { ...second, parent_id: first.id },
       { ...second, deleted_at: new Date().toISOString() },
     ]) {
       expect(() => applyTaskMove([first, changed], move)).toThrow(
@@ -372,6 +453,19 @@ describe("batch status moves", () => {
     ).toBe(false);
     expect(() => parseMovedTasks([{ ...first, status: "done" }], move)).toThrow(
       "Could not confirm",
+    );
+  });
+  it("accepts one status across different parent lists and verifies every response row", () => {
+    const child = { ...second, parent_id: first.id };
+    const result = applyTaskMove([first, child], move);
+    expect(result.map((task) => [task.status, task.parent_id])).toEqual([
+      ["done", null],
+      ["done", first.id],
+    ]);
+    expect(parseMovedTasks(result, move)).toHaveLength(2);
+    expect(() => parseMovedTasks([result[0]], move)).toThrow(/confirm/);
+    expect(taskMoveSchema.safeParse({ ...move, parent_id: null }).success).toBe(
+      false,
     );
   });
   it("persists a local batch once, restores it in one reverse move, and leaves storage untouched on failure", async () => {

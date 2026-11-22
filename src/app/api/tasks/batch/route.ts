@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { taskBatchSchema } from "@/features/tasks/domain/task-batch";
-import { moveTasks, deleteTasks } from "@/features/tasks/server/repository";
+import {
+  moveTasks,
+  deleteTasks,
+  focusTasks,
+} from "@/features/tasks/server/repository";
 import {
   checkMutationOrigin,
   errorResponse,
@@ -13,7 +17,11 @@ export async function PATCH(request: Request) {
   try {
     const input = taskBatchSchema.parse(await readJson(request));
     return NextResponse.json(
-      await ("to_status" in input ? moveTasks(input) : deleteTasks(input)),
+      await ("to_status" in input
+        ? moveTasks(input)
+        : "focus_today" in input
+          ? focusTasks(input)
+          : deleteTasks(input)),
       {
         headers: { "Cache-Control": "no-store" },
       },

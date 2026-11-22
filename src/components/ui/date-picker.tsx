@@ -55,7 +55,7 @@ function getCalendarDays(month: Date): (Date | null)[] {
     cells.push(new Date(month.getFullYear(), month.getMonth(), day));
   }
 
-  while (cells.length % 7 !== 0) cells.push(null);
+  while (cells.length < 42) cells.push(null);
   return cells;
 }
 

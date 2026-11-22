@@ -8,6 +8,7 @@ import {
   moveTasks,
   TaskConflictError,
   deleteTasks,
+  focusTasks,
 } from "../src/features/tasks/server/repository";
 import { AuthenticationRequiredError } from "../src/features/auth/server/session";
 
@@ -62,8 +63,6 @@ describe("private server storage", () => {
   it("soft-deletes and restores through the authenticated batch transaction", async () => {
     const input = {
       ids: [task.id],
-      from_status: "todo" as const,
-      parent_id: null,
       deleted_at: "2026-10-27T10:00:00Z",
       restore: false,
     };
@@ -72,10 +71,8 @@ describe("private server storage", () => {
       error: null,
     });
     expect((await deleteTasks(input))[0].deleted_at).toBe(input.deleted_at);
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("delete_tasks", {
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("delete_tasks_anywhere", {
       task_ids: input.ids,
-      from_status: "todo",
-      task_parent_id: null,
       deletion_time: input.deleted_at,
       restoring: false,
     });
@@ -91,17 +88,18 @@ describe("private server storage", () => {
       ids: [task.id],
       from_status: "todo" as const,
       to_status: "done" as const,
-      parent_id: null,
     };
     const saved = { ...task, status: "done" as const };
     mocks.rpc.mockResolvedValue({ data: [saved], error: null });
     expect(await moveTasks(move)).toEqual([saved]);
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("move_tasks", {
-      task_ids: [task.id],
-      from_status: "todo",
-      to_status: "done",
-      task_parent_id: null,
-    });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "move_tasks_across_lists",
+      {
+        task_ids: [task.id],
+        from_status: "todo",
+        to_status: "done",
+      },
+    );
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "23514" } });
     await expect(moveTasks(move)).rejects.toBeInstanceOf(TaskConflictError);
     mocks.session.mockRejectedValue(new AuthenticationRequiredError());
@@ -110,6 +108,18 @@ describe("private server storage", () => {
       AuthenticationRequiredError,
     );
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it("updates a mixed focus selection through one authenticated RPC", async () => {
+    const input = { ids: [task.id], focus_today: true };
+    const saved = { ...task, focus_today: true };
+    mocks.rpc.mockResolvedValue({ data: [saved], error: null });
+    expect(await focusTasks(input)).toEqual([saved]);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("focus_tasks", {
+      task_ids: input.ids,
+      focused: true,
+    });
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: "23514" } });
+    await expect(focusTasks(input)).rejects.toBeInstanceOf(TaskConflictError);
   });
   it("rejects secret keys and missing cloud credentials", () => {
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_secret_test_placeholder");

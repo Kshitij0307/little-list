@@ -1,13 +1,14 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { ListChecks, Trash2 } from "lucide-react";
+import { ListChecks, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChoiceMenu } from "@/components/ui/choice-menu";
 import { MAX_BATCH_TASKS } from "../domain/task-batch";
@@ -121,6 +122,7 @@ export function SelectableTaskList({
     update,
     move,
     remove,
+    setFocus,
     reorder,
   } = useTaskContext();
   const subtaskCounts = new Map<string, number>();
@@ -139,7 +141,9 @@ export function SelectableTaskList({
   }
   const { active, ids, selected, allSelected, target, chooseTarget } =
     selection;
-  const [pending, setPending] = useState<"move" | "delete" | null>(null);
+  const [pending, setPending] = useState<"move" | "delete" | "focus" | null>(
+    null,
+  );
   const container = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     id: string;
@@ -147,6 +151,8 @@ export function SelectableTaskList({
     pointerType: string;
     startX: number;
     startY: number;
+    startScrollY: number;
+    lastClientY: number;
     centerOffsetY: number;
     active: boolean;
     timer: ReturnType<typeof setTimeout> | null;
@@ -276,6 +282,46 @@ export function SelectableTaskList({
     savePosition(id, target);
   }
 
+  const updateDragPosition = useCallback(
+    (clientY: number, autoScroll: boolean) => {
+      const current = drag.current;
+      if (!current?.active) return;
+
+      setDragOffsetY(
+        clientY - current.startY + window.scrollY - current.startScrollY,
+      );
+      if (autoScroll) {
+        if (clientY < 64) window.scrollBy(0, -14);
+        else if (clientY > window.innerHeight - 64) window.scrollBy(0, 14);
+      }
+
+      const draggedCenterY = clientY + window.scrollY + current.centerOffsetY;
+      if (!current.positions.length) {
+        drop.current = null;
+        setDropPosition(null);
+        return;
+      }
+      const position = current.positions.filter(
+        (item) => draggedCenterY >= item.top + item.height / 2,
+      ).length;
+      drop.current = { position };
+      setDropPosition(position);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!draggingId) return;
+
+    function updateAfterScroll() {
+      const current = drag.current;
+      if (current?.active) updateDragPosition(current.lastClientY, false);
+    }
+
+    window.addEventListener("scroll", updateAfterScroll, true);
+    return () => window.removeEventListener("scroll", updateAfterScroll, true);
+  }, [draggingId, updateDragPosition]);
+
   function trackPointer(event: PointerEvent<HTMLUListElement>) {
     if (!drag.current || drag.current.pointerId !== event.pointerId) return;
     const distance = Math.hypot(
@@ -294,21 +340,8 @@ export function SelectableTaskList({
       setDraggingId(drag.current.id);
     }
     if (drag.current.pointerType === "touch") event.preventDefault();
-    setDragOffsetY(event.clientY - drag.current.startY);
-    if (event.clientY < 64) window.scrollBy(0, -14);
-    else if (event.clientY > window.innerHeight - 64) window.scrollBy(0, 14);
-    const draggedCenterY =
-      event.clientY + window.scrollY + drag.current.centerOffsetY;
-    if (!drag.current.positions.length) {
-      drop.current = null;
-      setDropPosition(null);
-      return;
-    }
-    const position = drag.current.positions.filter(
-      (item) => draggedCenterY >= item.top + item.height / 2,
-    ).length;
-    drop.current = { position };
-    setDropPosition(position);
+    drag.current.lastClientY = event.clientY;
+    updateDragPosition(event.clientY, true);
   }
 
   function finishDrag(event: PointerEvent<HTMLUListElement>) {
@@ -338,27 +371,50 @@ export function SelectableTaskList({
       ) as HTMLButtonElement | null;
       (trigger && !trigger.disabled
         ? trigger
-        : document.getElementById(`${idPrefix}-tab-${status}`)
+        : showStatus
+          ? document.querySelector<HTMLInputElement>(
+              'input[aria-label="Search tasks"]',
+            )
+          : document.getElementById(`${idPrefix}-tab-${status}`)
       )?.focus();
     });
   }
+  const sameStatus =
+    selected.length === 0 ||
+    selected.every((task) => task.status === selected[0].status);
+  const allFocused =
+    selected.length > 0 && selected.every((task) => task.focus_today);
+  const allUnfocused =
+    selected.length > 0 && selected.every((task) => !task.focus_today);
+  const sourceStatus = selected[0]?.status ?? status;
   async function act(action: "move" | "delete") {
+    if (action === "move" && !sameStatus) return;
     setPending(action);
-    const scope = {
-      ids: selected.map((task) => task.id),
-      from_status: status,
-      parent_id: parentId,
-    };
+    const ids = selected.map((task) => task.id);
     try {
       const succeeded =
         action === "move"
-          ? await move({ ...scope, to_status: target as TaskStatus })
+          ? await move({
+              ids,
+              from_status: sourceStatus,
+              to_status: target as TaskStatus,
+            })
           : await remove({
-              ...scope,
+              ids,
               deleted_at: new Date().toISOString(),
               restore: false,
             });
       if (succeeded) finish();
+    } finally {
+      setPending(null);
+    }
+  }
+  async function changeFocus(value: boolean) {
+    const ids = selected.map((task) => task.id);
+    if (!ids.length) return;
+    setPending("focus");
+    try {
+      if (await setFocus({ ids, focus_today: value })) finish();
     } finally {
       setPending(null);
     }
@@ -425,27 +481,56 @@ export function SelectableTaskList({
             </Button>
           </div>
           <div className={styles.actions}>
-            <div className={styles.destination}>
-              <ChoiceMenu
-                id={`${idPrefix}-bulk-status`}
-                menuLabel="Move selected tasks to"
-                placeholder="Move to…"
-                value={target}
-                disabled={busy || !selected.length}
-                onChange={chooseTarget}
-                options={STATUSES.filter((value) => value !== status).map(
-                  (value) => ({ value, label: STATUS_LABELS[value] }),
-                )}
-              />
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy || !selected.length || !target}
-              onClick={() => void act("move")}
-            >
-              {pending === "move" ? "Moving…" : "Move selected"}
-            </Button>
+            {sameStatus && (
+              <div className={styles.destination}>
+                <ChoiceMenu
+                  id={`${idPrefix}-bulk-status`}
+                  menuLabel="Move selected tasks to"
+                  placeholder="Move to…"
+                  value={target}
+                  disabled={busy || !selected.length}
+                  onChange={chooseTarget}
+                  options={STATUSES.filter(
+                    (value) => value !== sourceStatus,
+                  ).map((value) => ({ value, label: STATUS_LABELS[value] }))}
+                />
+              </div>
+            )}
+            {sameStatus && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  busy || !selected.length || !target || target === sourceStatus
+                }
+                onClick={() => void act("move")}
+              >
+                {pending === "move" ? "Moving…" : "Move selected"}
+              </Button>
+            )}
+            {allUnfocused && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void changeFocus(true)}
+              >
+                <Star size={15} />{" "}
+                {pending === "focus" ? "Saving…" : "Focus today"}
+              </Button>
+            )}
+            {allFocused && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void changeFocus(false)}
+              >
+                {pending === "focus" ? "Saving…" : "Remove focus"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="danger"
@@ -525,7 +610,9 @@ export function SelectableTaskList({
                     ? {
                         selected: ids.includes(task.id),
                         disabled:
-                          (parentId === null && !!task.parent_id) ||
+                          (!showStatus &&
+                            parentId === null &&
+                            !!task.parent_id) ||
                           (!ids.includes(task.id) &&
                             selected.length >= MAX_BATCH_TASKS),
                         toggle: () => selection.toggle(task.id),
@@ -579,6 +666,8 @@ export function SelectableTaskList({
                             pointerType: event.pointerType,
                             startX: event.clientX,
                             startY: event.clientY,
+                            startScrollY: window.scrollY,
+                            lastClientY: event.clientY,
                             centerOffsetY:
                               (rowRect?.top ?? event.clientY) +
                               (rowRect?.height ?? 0) / 2 -

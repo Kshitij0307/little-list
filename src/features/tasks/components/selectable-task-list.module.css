@@ -24,12 +24,13 @@
   font-weight: 500;
 }
 .actions {
-  display: grid;
-  grid-template-columns: minmax(130px, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .destination {
-  min-width: 0;
+  min-width: min(160px, 100%);
+  flex: 1 1 160px;
 }
 .toolbar button,
 .toggle {
@@ -56,11 +57,8 @@
   }
 }
 @container task-list (max-width: 600px) {
-  .actions {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
   .delete {
-    grid-column: 1 / -1;
+    flex: 1 1 100%;
   }
 }
 @container task-list (max-width: 480px) {
