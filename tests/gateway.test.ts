@@ -129,8 +129,13 @@ describe("storage adapters", () => {
     });
     expect(fetch).toHaveBeenCalledWith("/api/tasks", {
       cache: "no-store",
-      headers: { "Content-Type": "application/json" },
+      headers: expect.anything(),
     });
+    expect(
+      new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers).get(
+        "content-type",
+      ),
+    ).toBe("application/json");
   });
   it("returns to login when a task request has no valid session", async () => {
     const replace = vi.fn();

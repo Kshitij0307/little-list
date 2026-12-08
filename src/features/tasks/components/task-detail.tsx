@@ -13,6 +13,7 @@ import { TaskDetailPanels } from "./task-detail-panels";
 import { SubtaskSection } from "./subtask-section";
 import { TaskErrorBanner } from "./task-error-banner";
 import { useGuardedNavigation } from "@/components/unsaved-changes-provider";
+import { TaskBookings } from "@/features/planner/components/task-bookings";
 export function TaskDetail({ taskId }: { taskId: string }) {
   const { tasks, loading, busy, error, update } = useTaskContext();
   const router = useRouter();
@@ -71,6 +72,12 @@ export function TaskDetail({ taskId }: { taskId: string }) {
           Shape the task, then move each smaller step at its own pace.
         </p>
       </header>
+      {task.status !== "done" && (
+        <Button variant="outline" asChild>
+          <Link href={`/planner?task=${task.id}`}>Schedule in Planner</Link>
+        </Button>
+      )}
+      <TaskBookings key={task.id} taskId={task.id} />
       <TaskDetailPanels
         details={
           <TaskForm

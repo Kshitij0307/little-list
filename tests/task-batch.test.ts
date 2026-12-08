@@ -349,8 +349,11 @@ describe("batch status moves", () => {
         method: "PATCH",
         body: JSON.stringify(deletion),
         cache: "no-store",
-        headers: { "Content-Type": "application/json" },
+        headers: expect.anything(),
       });
+      expect(
+        new Headers(fetch.mock.calls[0][1].headers).get("content-type"),
+      ).toBe("application/json");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -506,8 +509,11 @@ describe("batch status moves", () => {
         method: "PATCH",
         body: expect.any(String),
         cache: "no-store",
-        headers: { "Content-Type": "application/json" },
+        headers: expect.anything(),
       });
+      expect(
+        new Headers(fetch.mock.calls[0][1].headers).get("content-type"),
+      ).toBe("application/json");
       expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(move);
     } finally {
       vi.unstubAllGlobals();

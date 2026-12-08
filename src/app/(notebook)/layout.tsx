@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { TasksProvider } from "@/features/tasks/hooks/tasks-provider";
-import { TaskWorkspace } from "@/features/tasks/components/task-workspace";
+import { NotebookWorkspace } from "@/components/notebook-workspace";
 import {
   listTasks,
   storageMode,
@@ -37,11 +37,11 @@ export default async function NotebookLayout({
       userId={session?.user.id}
       initialState={initialState}
     >
-      <TaskWorkspace
+      <NotebookWorkspace
         account={session ? <AccountMenu email={session.user.email} /> : null}
       >
         {children}
-      </TaskWorkspace>
+      </NotebookWorkspace>
     </TasksProvider>
   );
 }

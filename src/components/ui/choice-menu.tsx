@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown } from "lucide-react";
 import { Button } from "./button";
@@ -24,11 +25,19 @@ export function ChoiceMenu({
   menuLabel: string;
   disabled?: boolean;
 }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
+    null,
+  );
+  useEffect(() => {
+    setPortalContainer(triggerRef.current?.closest("dialog") ?? document.body);
+  }, []);
   const selected = options.find((option) => option.value === value);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <Button
+          ref={triggerRef}
           id={id}
           aria-describedby={`${id}-value`}
           type="button"
@@ -53,7 +62,7 @@ export function ChoiceMenu({
           />
         </Button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
+      <DropdownMenu.Portal container={portalContainer ?? undefined}>
         <DropdownMenu.Content
           className={cn(menuStyles["dropdown-content"], styles.content)}
           align="start"

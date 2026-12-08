@@ -2,7 +2,6 @@
 import workspaceStyles from "./task-workspace.module.css";
 import feedbackStyles from "@/components/ui/feedback.module.css";
 import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowDownToLine,
@@ -13,9 +12,8 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { ThemeMenu } from "@/components/theme-menu";
 import { Button } from "@/components/ui/button";
-import { Brand } from "@/components/brand";
+import { NotebookHeader } from "@/components/notebook-header";
 import paper from "@/components/ui/paper.module.css";
 import { NotebookStatus } from "@/components/notebook-status";
 import { NotebookNotice } from "@/components/notebook-notice";
@@ -100,18 +98,7 @@ export function TaskWorkspace({
 
   return (
     <div className={workspaceStyles["app-shell"]}>
-      <header className={workspaceStyles["site-header"]}>
-        <Link href="/" aria-label="Little list home">
-          <Brand />
-        </Link>
-        <div className={workspaceStyles["header-actions"]}>
-          <span className={workspaceStyles["header-caption"]}>
-            Less noise. More doing.
-          </span>
-          <ThemeMenu />
-          {account}
-        </div>
-      </header>
+      <NotebookHeader account={account} />
 
       <main className={workspaceStyles["workspace"]}>
         <section

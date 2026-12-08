@@ -1,0 +1,23 @@
+.root {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+.mode {
+  display: flex;
+  gap: 5px;
+}
+.mode button {
+  min-height: 44px;
+  flex: 1;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+.fields button {
+  min-width: 0;
+  padding-inline: 8px;
+}

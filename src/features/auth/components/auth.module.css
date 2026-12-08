@@ -102,7 +102,7 @@
 }
 @media (max-width: 650px) {
   .email {
-    display: none;
+    max-width: clamp(48px, 16vw, 104px);
   }
   .card {
     padding: 30px 23px 26px 42px;

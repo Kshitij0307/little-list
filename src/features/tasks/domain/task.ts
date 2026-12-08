@@ -8,7 +8,7 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
   in_progress: "In progress",
   done: "Done",
 };
-const dateOnly = z
+export const dateOnly = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((value) => {
@@ -70,6 +70,14 @@ export const updateTaskSchema = editableTaskSchema
   .strict()
   .refine((input) => Object.keys(input).length > 0, "No changes supplied.");
 export const taskSchema = taskFieldsSchema.extend({
+  show_in_tasks: z.boolean().default(true),
+  estimated_minutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(60_000)
+    .nullable()
+    .default(null),
   id: z.uuid(),
   parent_id: z.uuid().nullable().default(null),
   rank: taskRankSchema,
@@ -89,6 +97,8 @@ export function makeTask(
 ): Task {
   return {
     ...createTaskSchema.parse(input),
+    show_in_tasks: true,
+    estimated_minutes: null,
     created_at: now,
     updated_at: now,
     completed_at: input.status === "done" ? now : null,

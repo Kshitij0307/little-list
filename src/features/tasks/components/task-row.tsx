@@ -4,6 +4,7 @@ import menuStyles from "@/components/ui/dropdown-menu.module.css";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import Link from "next/link";
 import {
   ArrowRight,
   CalendarDays,
@@ -388,6 +389,17 @@ export function TaskRow({
                   <Pencil size={15} />
                   Edit details
                 </DropdownMenu.Item>
+                {task.status !== "done" && (
+                  <DropdownMenu.Item
+                    asChild
+                    className={menuStyles["dropdown-item"]}
+                  >
+                    <Link href={`/planner?task=${task.id}`}>
+                      <CalendarDays size={15} />
+                      Schedule in Planner
+                    </Link>
+                  </DropdownMenu.Item>
+                )}
                 <DropdownMenu.Item
                   className={menuStyles["dropdown-item"]}
                   onSelect={() =>

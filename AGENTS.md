@@ -37,6 +37,11 @@
 
 ## Interaction quality and regression prevention
 
+- Bind private Planner writes to the account that opened the notebook and verify that account again on the server. A pending save must not create records under an account signed in midway through the flow.
+- Derive retry IDs from the full source and destination identities; do not combine dates with XOR, which can cycle during consecutive carries. Reusing a change ID with different saved details must produce a conflict rather than silently succeed.
+- Run Next.js builds and type generation sequentially because they share generated files in `.next`; concurrent runs can remove types while another check reads them.
+- Match routine history by routine ID and original occurrence date. Occurrence revision IDs change on edits and completion and must not be compared with schedule revision IDs to decide whether history counts.
+- Keep Planner selections and open drafts tied to absolute dates. A clock rollover may update relative labels and current-day indicators, but must not retarget an open page, review, or form; cover midnight and period boundaries in regression checks.
 - Proactively check interaction quality when adding or changing UI; do not wait for the user to report inconsistencies. Review related uses of a shared component, including main tasks and subtasks, and fix the shared cause where possible.
 - Match cursor feedback to actual behavior: enabled clickable controls and checkbox labels should show a hand cursor; disabled controls should show an unavailable cursor and must not respond or display active hover styling. Keep text-entry cursors on editable text fields. Do not make non-clickable row spacing look clickable.
 - Touch drag surfaces must disable native text selection for the full interaction area, including nearby tab labels, and prevent the browser's selection behavior once a touch drag is active.

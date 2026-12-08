@@ -18,6 +18,10 @@ Little List is a calm, responsive task manager for capturing everyday work witho
 - Export the current task list as JSON.
 - Use keyboard shortcuts: `N` for a new task and `/` for search.
 - Choose a light, dark, or system-matched theme.
+- Open Planner to book tasks or fixed commitments, or add a one-off to Anytime today. Planner one-offs can also appear in Tasks when you enable **Also show in Tasks**.
+- Create routines on selected weekdays and review the Monday–Sunday plan in Week. Move a single occurrence or edit its schedule going forward.
+- Browse bookings and routines in Month. Select a date to preview its agenda, then open the day to make changes.
+- Give a one-off an optional effort estimate, then plan sessions or log time as you go. Planner and linked task details show recorded time and what remains.
 - Sign in with Google for a private cloud notebook, shared across your own devices.
 - Store tasks in the browser for a login-free local development mode.
 
@@ -64,6 +68,8 @@ APP_URL=http://localhost:3000
 Use your deployed HTTPS origin for `APP_URL` on Vercel. The app no longer uses `SUPABASE_SERVICE_ROLE_KEY`: normal task access uses the signed-in user's session and Row Level Security. Never substitute a secret key for the publishable key.
 
 Browser-local tasks are not automatically copied to Supabase. Existing cloud tasks require an explicit administrator assignment to your account, described in the setup guide.
+
+Planner in cloud mode requires the consolidated [Planner migration](supabase/migrations/202611230001_planner.sql) before deploying this version. This preserves the visibility of existing tasks and adds private Planner settings, bookings, routines, progress tracking, flexible slots, and completion rules. Local mode uses the existing browser notebook. Planner automatically uses the browser’s time zone.
 
 For task links on an existing cloud database, review and apply [the task links migration](supabase/migrations/202610270001_add_task_links.sql) before using this version. It adds an optional `link_url` column and allows authenticated users to update it under the existing ownership policies. Older tasks keep their notes and have no link until one is added. Local mode needs no database migration. Links accept full HTTP or HTTPS URLs; remove a saved link by clearing the field and saving.
 

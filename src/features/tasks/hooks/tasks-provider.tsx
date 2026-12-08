@@ -14,7 +14,7 @@ function useNotebook(
 ) {
   const tasks = useTasks(mode, userId, initialState);
   const [listFilters, setListFilters] = useState(initialFilters);
-  return { ...tasks, mode, listFilters, setListFilters };
+  return { ...tasks, mode, userId, listFilters, setListFilters };
 }
 const TasksContext = createContext<ReturnType<typeof useNotebook> | null>(null);
 

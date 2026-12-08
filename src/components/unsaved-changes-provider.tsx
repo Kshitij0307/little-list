@@ -98,7 +98,8 @@ function UnsavedChangesDialog({
         </div>
       </section>
     </div>,
-    document.body,
+    Array.from(document.querySelectorAll("dialog[open]")).at(-1) ??
+      document.body,
   );
 }
 

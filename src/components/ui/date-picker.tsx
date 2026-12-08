@@ -12,6 +12,9 @@ type DatePickerProps = {
   value: string;
   onChange(value: string): void;
   disabled?: boolean;
+  min?: string;
+  max?: string;
+  calendarLabel?: string;
 };
 
 type CalendarPosition = { top: number; left: number; width: number };
@@ -65,17 +68,27 @@ export function DatePicker({
   value,
   onChange,
   disabled = false,
+  min,
+  max,
+  calendarLabel = "Choose due date",
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState(() => new Date());
   const [calendarPosition, setCalendarPosition] =
     useState<CalendarPosition | null>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
+    null,
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
   const selectedDate = parseDate(value);
   const days = getCalendarDays(visibleMonth);
   const todayValue = toDateValue(new Date());
+
+  useEffect(() => {
+    setPortalContainer(rootRef.current?.closest("dialog") ?? document.body);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -210,7 +223,7 @@ export function DatePicker({
             id={`${id}-calendar`}
             className={styles.calendar}
             role="dialog"
-            aria-label="Choose due date"
+            aria-label={calendarLabel}
             style={{
               top: calendarPosition?.top ?? 0,
               left: calendarPosition?.left ?? 0,
@@ -270,6 +283,9 @@ export function DatePicker({
                       .join(" ")}
                     aria-label={dateFormatter.format(date)}
                     aria-pressed={isSelected}
+                    disabled={Boolean(
+                      (min && dateValue < min) || (max && dateValue > max),
+                    )}
                     onClick={() => chooseDate(date)}
                   >
                     {date.getDate()}
@@ -299,13 +315,16 @@ export function DatePicker({
                 type="button"
                 variant="secondary"
                 size="sm"
+                disabled={Boolean(
+                  (min && todayValue < min) || (max && todayValue > max),
+                )}
                 onClick={() => chooseDate(new Date())}
               >
                 Today
               </Button>
             </div>
           </div>,
-          document.body,
+          portalContainer ?? document.body,
         )}
     </div>
   );

@@ -103,6 +103,7 @@ export async function listTasks(
       .from("tasks")
       .select("*")
       .eq("user_id", user.id)
+      .eq("show_in_tasks", true)
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -132,6 +133,7 @@ export async function updateTask(id: string, input: TaskPatch) {
     .update(updateTaskSchema.parse(input))
     .eq("id", id)
     .eq("user_id", user.id)
+    .eq("show_in_tasks", true)
     .select()
     .maybeSingle();
   if (error) throw new TaskRepositoryError("Unable to update the task.");

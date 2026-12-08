@@ -33,6 +33,8 @@ export const config = {
     "/",
     "/tasks/:path*",
     "/api/tasks/:path*",
+    "/planner",
+    "/api/planner",
     "/login",
     "/auth/:path*",
   ],

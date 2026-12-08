@@ -74,6 +74,23 @@ it("blocks in-app navigation until discarding is confirmed", () => {
   expect(action).toHaveBeenCalledOnce();
 });
 
+it("keeps the discard prompt inside an open native modal's top layer", () => {
+  render(
+    <UnsavedChangesProvider>
+      <dialog open>
+        <NavigationHarness action={vi.fn()} />
+      </dialog>
+    </UnsavedChangesProvider>,
+  );
+  fireEvent.click(screen.getByText("Open another task"));
+  const prompt = screen.getByRole("alertdialog", {
+    name: "Leave without saving?",
+  });
+  expect(prompt.closest("dialog[open]")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
 it("guards same-window links but leaves new tabs and reverted drafts alone", () => {
   const action = vi.fn();
   render(
