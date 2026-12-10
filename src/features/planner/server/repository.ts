@@ -5,7 +5,6 @@ import {
   TaskRepositoryError,
 } from "@/features/tasks/server/repository";
 import { planReadSchema, type PlanCommand } from "../domain/plan";
-import { roadmapConflict, roadmapSchema, sameRoadmap, type SaveRoadmap } from "../domain/roadmap";
 import { calendarDates, homeDate, type CalendarSpan } from "../domain/calendar";
 import {
   applyRoutineCommand,
@@ -36,7 +35,6 @@ export async function readPlanner(
   date: string | null,
   taskId?: string,
   span: CalendarSpan = "day",
-  includeRoadmaps = false,
 ) {
   const { client, user } = await requireTaskSession();
   const settings = await client
@@ -120,7 +118,6 @@ export async function readPlanner(
     routineStreaks:
       routineState && today ? routineStreaksForDate(routineState, today) : [],
     linked: [...linked.values()],
-    roadmaps: includeRoadmaps && !taskId ? await readRoadmaps({ client, user }) : [],
     effort: effort?.data ?? [],
     blocks: blocks.map((block) => ({
       ...block,
@@ -151,10 +148,6 @@ export async function writePlanner(
     command.action === "routine-close-day"
   ) {
     await writeRoutine(session, command);
-    return;
-  }
-  if (command.action === "roadmap-save") {
-    await writeRoadmap(session, command);
     return;
   }
   if (command.action === "progress-create") {
@@ -235,35 +228,4 @@ async function writeRoutine(session: Session, command: RoutineCommand) {
   throw new TaskConflictError(
     "Your routines changed. Refresh Planner and try again.",
   );
-}
-
-async function readRoadmaps({ client, user }: Session) {
-  const roadmaps = [];
-  const size = 100;
-  for (let offset = 0; ; offset += size) {
-    const { data, error } = await client.from("planner_roadmaps")
-      .select("roadmap").eq("user_id", user.id)
-      .order("created_at").order("id").range(offset, offset + size - 1);
-    if (error) throw new TaskRepositoryError("Unable to load your roadmaps.");
-    roadmaps.push(...data.map(({ roadmap }) => roadmapSchema.parse(roadmap)));
-    if (data.length < size) return roadmaps;
-  }
-}
-
-async function writeRoadmap({ client, user }: Session, { previous, roadmap }: SaveRoadmap) {
-  const table = () => client.from("planner_roadmaps");
-  if (previous === roadmap.revision) throw new TaskConflictError(roadmapConflict);
-  const result = previous === null
-    ? await table().insert({ id: roadmap.id, user_id: user.id, revision: roadmap.revision, roadmap }).select("id").maybeSingle()
-    : await table().update({ revision: roadmap.revision, roadmap })
-        .eq("id", roadmap.id).eq("user_id", user.id).eq("revision", previous)
-        .select("id").maybeSingle();
-  if (result.data) return;
-  if (result.error && result.error.code !== "23505")
-    throw new TaskRepositoryError("Unable to save your roadmap.");
-  const current = await table().select("roadmap").eq("id", roadmap.id)
-    .eq("user_id", user.id).maybeSingle();
-  if (current.error) throw new TaskRepositoryError("Unable to save your roadmap.");
-  if (current.data && sameRoadmap(roadmapSchema.parse(current.data.roadmap), roadmap)) return;
-  throw new TaskConflictError(roadmapConflict);
 }

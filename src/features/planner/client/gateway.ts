@@ -25,7 +25,6 @@ import {
   routineStateForDates,
   routineStreaksForDate,
 } from "../domain/routines";
-import { roadmapConflict, sameRoadmap } from "../domain/roadmap";
 import { recordedMinutes } from "../domain/effort";
 import { canCompletePlan, futurePlanMessage } from "../domain/completion";
 
@@ -113,18 +112,6 @@ function writeLocal(command: PlanCommand) {
         )
       : plan.blocks;
     writeLocalNotebook(tasks, { ...plan, blocks });
-    return;
-  }
-  if (command.action === "roadmap-save") {
-    const current = plan.roadmaps.find(({ id }) => id === command.roadmap.id);
-    if (current && sameRoadmap(current, command.roadmap)) return;
-    if ((current?.revision ?? null) !== command.previous ||
-        current?.revision === command.roadmap.revision)
-      throw new Error(roadmapConflict);
-    const roadmaps = current
-      ? plan.roadmaps.map((entry) => entry.id === current.id ? command.roadmap : entry)
-      : [...plan.roadmaps, command.roadmap];
-    writeLocalNotebook(tasks, { ...plan, roadmaps });
     return;
   }
   if (command.action === "progress-create") {
@@ -411,13 +398,11 @@ export function createPlannerGateway(
       date: string | null,
       taskId?: string,
       span: CalendarSpan = "day",
-      includeRoadmaps = false,
     ): Promise<PlanRead> {
       if (mode === "cloud") {
         const params = new URLSearchParams();
         if (date) params.set("date", date);
         if (taskId) params.set("task", taskId);
-        if (includeRoadmaps) params.set("roadmaps", "1");
         if (span !== "day") params.set("span", span);
         return planReadSchema.parse(
           await request(
@@ -474,7 +459,6 @@ export function createPlannerGateway(
         }
         return planReadSchema.parse({
           zone: plan.zone,
-          roadmaps: includeRoadmaps ? plan.roadmaps : [],
           userId: null,
           blocks,
           routineStreaks:

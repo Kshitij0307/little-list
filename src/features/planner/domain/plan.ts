@@ -15,7 +15,6 @@ import {
   saveRoutineSchema,
   updateOccurrenceStatusSchema,
 } from "./routines";
-import { roadmapSchema, saveRoadmapSchema } from "./roadmap";
 import { endsByMidnight } from "./time-range";
 
 export { homeDate, offsetDate, weekDates } from "./calendar";
@@ -64,7 +63,6 @@ export const planSchema = z.object({
   zone: zoneSchema.nullable(),
   blocks: z.array(blockSchema),
   routineState: routineStateSchema.default(emptyRoutines),
-  roadmaps: z.array(roadmapSchema).default([]),
 });
 const linkedTaskSchema = taskSchema.pick({
   id: true,
@@ -172,7 +170,6 @@ export const planCommandSchema = z
         version: blockSchema.shape.updated_at,
       })
       .strict(),
-    saveRoadmapSchema,
     deleteRoutineSchema,
     closeRoutineDaySchema,
     saveRoutineSchema,
