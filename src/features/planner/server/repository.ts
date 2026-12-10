@@ -80,7 +80,7 @@ export async function readPlanner(
     const query = client
       .from("planner_blocks")
       .select(
-        `id, task_id, source_task_id, title, kind, day, start_time, minutes, fixed, status, actual_minutes, recorded_at, updated_at, tasks${taskId ? "!inner" : ""}(id,title,status,deleted_at,show_in_tasks,estimated_minutes)`,
+        `id, task_id, source_task_id, title, kind, day, start_time, minutes, fixed, status, actual_minutes, recorded_at, updated_at, tasks!planner_task_same_owner${taskId ? "!inner" : ""}(id,title,status,deleted_at,show_in_tasks,estimated_minutes)`,
       )
       .eq("user_id", user.id);
     const page = await (taskId
