@@ -79,7 +79,7 @@ it.each(["week", "month"])(
     fixture = {
       zone,
       userId: null,
-      routineState: { routines: [], exceptions: [] },
+      routineState: { routines: [], exceptions: [], closedDates: [] },
       routineStreaks: [],
       linked: [
         {
@@ -148,3 +148,58 @@ it("opens the evening review from Today instead of navigating straight to tomorr
   );
   expect(screen.getByRole("dialog", { name: "Review today" })).toBeTruthy();
 });
+
+it.each([true, false])(
+  "offers the excuse action only when a routine tracks streaks (%s)",
+  async (trackStreak) => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const date = homeDate(zone, new Date());
+    selectedQuery = `date=${date}`;
+    const routineId = crypto.randomUUID();
+    fixture = {
+      zone,
+      userId: null,
+      blocks: [],
+      linked: [],
+      effort: [],
+      routineStreaks: [],
+      routineState: {
+        routines: [
+          {
+            id: routineId,
+            rules: [
+              {
+                from: date,
+                version: crypto.randomUUID(),
+                schedule: {
+                  title: "Gym",
+                  days: [1, 2, 3, 4, 5, 6, 7],
+                  time: "09:00",
+                  minutes: 60,
+                  paused: false,
+                  trackStreak,
+                },
+              },
+            ],
+          },
+        ],
+        exceptions: [],
+        closedDates: [],
+      },
+    };
+    render(<Planner />);
+
+    const optionsButtons = await screen.findAllByRole("button", {
+      name: "Options for Gym",
+    });
+    fireEvent.keyDown(optionsButtons[0], { key: "ArrowDown" });
+    if (trackStreak)
+      expect(
+        await screen.findByRole("menuitem", { name: "Excuse this time" }),
+      ).toBeTruthy();
+    else
+      expect(
+        screen.queryByRole("menuitem", { name: "Excuse this time" }),
+      ).toBeNull();
+  },
+);

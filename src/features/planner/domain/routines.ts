@@ -9,6 +9,12 @@ const startTimeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a start time.");
 const durationSchema = z.number().int().min(1).max(1440);
 export const planStatusSchema = z.enum(["open", "done", "skipped"]);
+export const routineStatusSchema = z.enum([
+  "open",
+  "done",
+  "skipped",
+  "excused",
+]);
 
 const routineBookingSchema = z
   .object({
@@ -62,7 +68,7 @@ const exceptionSchema = z.object({
   version: z.uuid(),
   title: taskFieldsSchema.shape.title,
   booking: routineBookingSchema,
-  status: planStatusSchema,
+  status: routineStatusSchema,
   completedAt: z.iso.datetime({ offset: true }).nullable(),
   fixed: z.boolean().optional(),
   removed: z.boolean().optional(),
@@ -71,18 +77,21 @@ const exceptionSchema = z.object({
 export const routineStateSchema = z.object({
   routines: z.array(routineSchema),
   exceptions: z.array(exceptionSchema),
+  closedDates: z.array(dateOnly).default([]),
 });
 export const routineStreakSchema = z.object({
   routineId: z.uuid(),
   current: z.number().int().nonnegative(),
   best: z.number().int().nonnegative(),
   paused: z.boolean(),
-  todayStatus: planStatusSchema.nullable(),
+  todayClosed: z.boolean(),
+  todayStatus: routineStatusSchema.nullable(),
   nextDate: dateOnly.nullable(),
 });
 export const emptyRoutines = {
   routines: [],
   exceptions: [],
+  closedDates: [],
 } satisfies RoutineState;
 
 export const saveRoutineSchema = z
@@ -115,7 +124,7 @@ export const updateOccurrenceStatusSchema = z
   .object({
     action: z.literal("routine-status"),
     ...occurrenceIdentity,
-    status: planStatusSchema,
+    status: routineStatusSchema,
   })
   .strict();
 
@@ -134,8 +143,13 @@ export const deleteRoutineSchema = z
     "Choose the routine occurrence to remove.",
   );
 
+export const closeRoutineDaySchema = z
+  .object({ action: z.literal("routine-close-day"), date: dateOnly })
+  .strict();
+
 export type RoutineState = z.infer<typeof routineStateSchema>;
 export type Routine = z.infer<typeof routineSchema>;
+export type RoutineStatus = z.infer<typeof routineStatusSchema>;
 export type Schedule = z.infer<typeof scheduleSchema>;
 export type RoutineStreak = z.infer<typeof routineStreakSchema>;
 type RoutineException = z.infer<typeof exceptionSchema>;
@@ -148,7 +162,8 @@ export type RoutineCommand =
   | z.infer<typeof saveRoutineSchema>
   | z.infer<typeof moveOccurrenceSchema>
   | z.infer<typeof updateOccurrenceStatusSchema>
-  | z.infer<typeof deleteRoutineSchema>;
+  | z.infer<typeof deleteRoutineSchema>
+  | z.infer<typeof closeRoutineDaySchema>;
 
 export function tracksRoutineStreak(
   state: RoutineState,
@@ -182,6 +197,8 @@ export function routineStreaksForDate(
     let current = 0;
     let best = 0;
     let todayStatus: RoutineStreak["todayStatus"] = null;
+    const closedDates = new Set(state.closedDates);
+    const yesterday = offsetDate(today, -1);
 
     for (
       let date = firstTrackedRule.from;
@@ -208,18 +225,26 @@ export function routineStreaksForDate(
           !exception || exception.booking.date === today
             ? (exception?.status ?? "open")
             : null;
-        if (exception?.status === "done") {
-          current += 1;
-          best = Math.max(best, current);
-        } else if (exception?.status === "skipped") {
-          current = 0;
-        }
+      }
+
+      const occurrenceDate = exception?.booking.date ?? date;
+      if (occurrenceDate > today) continue;
+      // Today and yesterday stay pending until explicitly closed. Older open
+      // occurrences are treated as missed so the streak cannot freeze forever.
+      // An unclosed older day counts as missed even if a task was marked done;
+      // streak history only becomes final when its day is closed.
+      if (!closedDates.has(occurrenceDate)) {
+        if (occurrenceDate >= yesterday) continue;
+        current = 0;
         continue;
       }
 
       if (exception?.status === "done") {
         current += 1;
         best = Math.max(best, current);
+      } else if (exception?.status === "excused") {
+        // An excused occurrence neither adds to nor breaks the streak.
+        continue;
       } else if (
         exception?.status === "open" &&
         exception.booking.date >= today
@@ -232,7 +257,11 @@ export function routineStreaksForDate(
     }
 
     const nextDate = occurrencesForDates(
-      { routines: [routine], exceptions: [...exceptions.values()] },
+      {
+        routines: [routine],
+        exceptions: [...exceptions.values()],
+        closedDates: state.closedDates,
+      },
       Array.from({ length: 366 }, (_, index) => offsetDate(today, index + 1)),
     )
       .filter(
@@ -262,6 +291,7 @@ export function routineStreaksForDate(
         current,
         best,
         paused: todayRule.schedule.paused,
+        todayClosed: closedDates.has(today),
         todayStatus,
         nextDate: nextDate ?? null,
       },
@@ -342,6 +372,7 @@ export function routineStateForDates(
 ): RoutineState {
   return {
     ...state,
+    closedDates: state.closedDates.filter((date) => dates.includes(date)),
     exceptions: state.exceptions.filter(
       (entry) =>
         dates.includes(entry.originalDate) ||
@@ -411,10 +442,22 @@ export function applyRoutineCommand(
         "This routine changed. Refresh Planner and try again.",
       );
     return {
+      ...state,
       routines: state.routines.filter((item) => item.id !== routine.id),
       exceptions: state.exceptions.filter(
         (entry) => entry.routineId !== routine.id,
       ),
+    };
+  }
+  if (command.action === "routine-close-day") {
+    if (command.date > today)
+      throw new RoutineConflict("You can only close today or an earlier day.");
+    if (command.date < offsetDate(today, -1))
+      throw new RoutineConflict("You can only close yesterday or today.");
+    if (state.closedDates.includes(command.date)) return state;
+    return {
+      ...state,
+      closedDates: [...state.closedDates, command.date].sort(),
     };
   }
   const originalDate = command.originalDate;
@@ -453,6 +496,12 @@ export function applyRoutineCommand(
     !canCompletePlan(current.booking, zone, new Date(now))
   )
     throw new RoutineConflict(futurePlanMessage);
+  if (
+    command.action === "routine-status" &&
+    command.status === "excused" &&
+    (!routine || !ruleOn(routine, originalDate)?.schedule.trackStreak)
+  )
+    throw new RoutineConflict("Only tracked routines can be excused.");
   const next =
     command.action === "routine-move"
       ? { ...current, booking: command.booking, version: command.changeId }

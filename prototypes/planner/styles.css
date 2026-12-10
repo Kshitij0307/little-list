@@ -495,13 +495,13 @@ small {
   padding-left: 0;
   color: var(--olive);
 }
-.progress-task-card {
+.progress-item-card {
   flex-wrap: wrap;
 }
-.progress-task-card .card-main {
+.progress-item-card .card-main {
   flex-basis: calc(100% - 48px);
 }
-.progress-task-card .card-actions {
+.progress-item-card .card-actions {
   margin-left: auto;
   flex-direction: row;
 }

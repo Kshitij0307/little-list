@@ -3,9 +3,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { Planner } from "@/features/planner/components/planner";
 
+let view = "progress";
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("view=progress"),
+  useSearchParams: () => new URLSearchParams(`view=${view}`),
 }));
 
 vi.mock("@/features/tasks/hooks/tasks-provider", () => ({
@@ -43,17 +45,20 @@ vi.mock("@/features/planner/client/gateway", () => ({
 
 afterEach(cleanup);
 
-it("keeps the notebook footer at the bottom of the empty Progress page", async () => {
-  render(<Planner />);
+it.each(["today", "week", "month", "routines", "progress", "review"])(
+  "keeps a single footer last in the %s notebook",
+  async (selected) => {
+    view = selected;
+    render(<Planner />);
+    await waitFor(() => {
+      const page = document.querySelector(`[data-view="${selected}"]`);
+      const footer = screen.getByText("Every small step counts.");
 
-  await screen.findByText(
-    "No progress tasks yet. Add one to track time spent.",
-  );
-  await waitFor(() => {
-    const page = document.querySelector('[data-view="progress"]');
-    const footer = screen.getByText("Every small step counts.");
-
-    expect(page).not.toBeNull();
-    expect(page?.contains(footer)).toBe(true);
-  });
-});
+      expect(page).not.toBeNull();
+      expect(page?.contains(footer)).toBe(true);
+      expect(page?.lastElementChild).toBe(footer.parentElement);
+      expect(footer.parentElement?.tagName).toBe("FOOTER");
+      expect(screen.getAllByText("Every small step counts.")).toHaveLength(1);
+    });
+  },
+);

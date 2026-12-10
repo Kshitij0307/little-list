@@ -126,6 +126,12 @@ it("preserves completed history when the routine's repeat days change", () => {
   );
   state = applyRoutineCommand(
     state,
+    { action: "routine-close-day", date: monday },
+    monday,
+    now,
+  );
+  state = applyRoutineCommand(
+    state,
     {
       action: "routine-status",
       routineId,
@@ -182,12 +188,25 @@ it("counts saved completion revisions in streaks and keeps the badge after marki
   expect(occurrence.version).not.toBe(create.changeId);
   expect(tracksRoutineStreak(done, occurrence)).toBe(true);
   expect(routineStreaksForDate(done, monday)[0]).toMatchObject({
+    current: 0,
+    best: 0,
+    todayClosed: false,
+    todayStatus: "done",
+  });
+  const closed = applyRoutineCommand(
+    done,
+    { action: "routine-close-day", date: monday },
+    monday,
+    now,
+  );
+  expect(routineStreaksForDate(closed, monday)[0]).toMatchObject({
     current: 1,
     best: 1,
+    todayClosed: true,
     todayStatus: "done",
   });
   const undone = applyRoutineCommand(
-    done,
+    closed,
     {
       action: "routine-status",
       routineId,
@@ -200,7 +219,234 @@ it("counts saved completion revisions in streaks and keeps the badge after marki
     now,
   );
   expect(routineStreaksForDate(undone, monday)[0].current).toBe(0);
-  expect(routineStreaksForDate(done, wednesday)[0].current).toBe(1);
+  expect(routineStreaksForDate(closed, wednesday)[0].current).toBe(1);
+});
+
+it("holds today's and yesterday's results until closed, then updates the streak", () => {
+  const daily = {
+    ...schedule,
+    days: [1, 2, 3, 4, 5, 6, 7],
+    trackStreak: true,
+  };
+  let state = applyRoutineCommand(
+    emptyRoutines,
+    { ...create, schedule: daily },
+    monday,
+    now,
+  );
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: monday,
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "done",
+    },
+    monday,
+    "2026-11-23T09:00:00Z",
+  );
+  expect(routineStreaksForDate(state, monday)[0].current).toBe(0);
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: monday },
+    monday,
+    "2026-11-23T23:00:00Z",
+  );
+  expect(routineStreaksForDate(state, monday)[0].current).toBe(1);
+
+  expect(routineStreaksForDate(state, wednesday)[0].current).toBe(1);
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: "2026-11-24",
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "done",
+    },
+    wednesday,
+    "2026-11-25T00:05:00Z",
+  );
+  expect(routineStreaksForDate(state, wednesday)[0]).toMatchObject({
+    current: 1,
+    todayClosed: false,
+  });
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: "2026-11-24" },
+    wednesday,
+    "2026-11-25T00:06:00Z",
+  );
+  expect(routineStreaksForDate(state, wednesday)[0]).toMatchObject({
+    current: 2,
+    todayClosed: false,
+  });
+
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: wednesday,
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "skipped",
+    },
+    wednesday,
+    "2026-11-25T10:00:00Z",
+  );
+  expect(routineStreaksForDate(state, wednesday)[0].current).toBe(2);
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: wednesday },
+    "2026-11-26",
+    "2026-11-26T08:00:00Z",
+  );
+  expect(routineStreaksForDate(state, "2026-11-26")[0].current).toBe(0);
+});
+
+it("treats an unclosed occurrence older than yesterday as missed", () => {
+  const daily = {
+    ...schedule,
+    days: [1, 2, 3, 4, 5, 6, 7],
+    trackStreak: true,
+  };
+  let state = applyRoutineCommand(
+    emptyRoutines,
+    { ...create, schedule: daily },
+    monday,
+    now,
+  );
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: monday,
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "done",
+    },
+    monday,
+    "2026-11-23T09:00:00Z",
+  );
+  expect(routineStreaksForDate(state, "2026-11-25")[0].current).toBe(0);
+  expect(routineStreaksForDate(state, "2026-11-26")[0].current).toBe(0);
+});
+
+it("does not let the user close a day older than yesterday", () => {
+  expect(() =>
+    applyRoutineCommand(
+      emptyRoutines,
+      { action: "routine-close-day", date: monday },
+      "2026-11-25",
+      "2026-11-25T09:00:00Z",
+    ),
+  ).toThrow("You can only close yesterday or today");
+});
+
+it("keeps excused routine occurrences neutral in the current and best streak", () => {
+  let state = applyRoutineCommand(
+    emptyRoutines,
+    { ...create, schedule: { ...schedule, trackStreak: true } },
+    monday,
+    now,
+  );
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: monday,
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "done",
+    },
+    monday,
+    "2026-11-23T09:00:00Z",
+  );
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: wednesday,
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "excused",
+    },
+    wednesday,
+    "2026-11-25T09:00:00Z",
+  );
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: monday },
+    monday,
+    "2026-11-23T23:00:00Z",
+  );
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: wednesday },
+    wednesday,
+    "2026-11-25T09:00:00Z",
+  );
+
+  expect(routineStreaksForDate(state, wednesday)[0]).toMatchObject({
+    current: 1,
+    best: 1,
+    todayStatus: "excused",
+  });
+
+  state = applyRoutineCommand(
+    state,
+    {
+      action: "routine-status",
+      routineId,
+      originalDate: "2026-11-27",
+      version: create.changeId,
+      changeId: crypto.randomUUID(),
+      status: "done",
+    },
+    "2026-11-27",
+    "2026-11-27T09:00:00Z",
+  );
+  expect(routineStreaksForDate(state, "2026-11-27")[0].current).toBe(1);
+  state = applyRoutineCommand(
+    state,
+    { action: "routine-close-day", date: "2026-11-27" },
+    "2026-11-27",
+    "2026-11-27T23:00:00Z",
+  );
+  expect(routineStreaksForDate(state, "2026-11-27")[0]).toMatchObject({
+    current: 2,
+    best: 2,
+  });
+});
+
+it("allows excused only on routine occurrences, not ordinary plan blocks", () => {
+  const routineStatus = {
+    action: "routine-status",
+    routineId,
+    originalDate: monday,
+    version: create.changeId,
+    changeId: crypto.randomUUID(),
+    status: "excused",
+  } satisfies RoutineCommand;
+  expect(planCommandSchema.safeParse(routineStatus).success).toBe(true);
+  expect(() =>
+    applyRoutineCommand(initial(), routineStatus, monday, now),
+  ).toThrow("Only tracked routines can be excused");
+  expect(
+    planCommandSchema.safeParse({
+      action: "status",
+      id: crypto.randomUUID(),
+      version: now,
+      status: "excused",
+    }).success,
+  ).toBe(false);
 });
 
 it("requires a scope and removes one occurrence without changing the rest of its routine", () => {
@@ -419,15 +665,21 @@ it("loads an existing notebook and persists rules alongside its bookings", async
     (await gateway.list(monday, undefined, "week")).routineState.routines,
   ).toEqual([]);
   await gateway.write(create);
+  await gateway.write({ action: "routine-close-day", date: monday });
   const week = await createPlannerGateway("local").list(
     monday,
     undefined,
     "week",
   );
   expect(week.blocks).toEqual([
-    { ...legacy.plan.blocks[0], actual_minutes: null, recorded_at: null },
+    {
+      ...legacy.plan.blocks[0],
+      actual_minutes: null,
+      recorded_at: null,
+    },
   ]);
   expect(weekOccurrences(week.routineState, monday)).toHaveLength(3);
+  expect(week.routineState.closedDates).toContain(monday);
   expect((await gateway.list(monday)).blocks).toEqual([]);
 });
 

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { minutesLabel } from "../domain/effort";
-import type { ProgressTask } from "../domain/plan";
+import type { ProgressItem } from "../domain/plan";
 import styles from "./planner.module.css";
 
-export function EffortProgress({ task }: { task: ProgressTask }) {
-  const estimate = task.estimated_minutes;
-  const recorded = task.recorded_minutes;
+export function EffortProgress({ item }: { item: ProgressItem }) {
+  const estimate = item.estimated_minutes;
+  const recorded = item.recorded_minutes;
   if (estimate === null)
     return recorded ? <p>{minutesLabel(recorded)} recorded</p> : null;
   const remaining = Math.max(0, estimate - recorded);
@@ -21,7 +21,7 @@ export function EffortProgress({ task }: { task: ProgressTask }) {
         </strong>
       </div>
       <progress
-        aria-label={`${task.title} effort progress`}
+        aria-label={`${item.title} time progress`}
         max={estimate}
         value={Math.min(recorded, estimate)}
       />
@@ -29,42 +29,42 @@ export function EffortProgress({ task }: { task: ProgressTask }) {
   );
 }
 
-export function ProgressTasks({
-  tasks,
+export function ProgressItems({
+  items,
   busy,
   plan,
   log,
   edit,
   finish,
 }: {
-  tasks: ProgressTask[];
+  items: ProgressItem[];
   busy: boolean;
-  plan(task: ProgressTask): void;
-  log(task: ProgressTask): void;
-  edit(task: ProgressTask): void;
-  finish(task: ProgressTask): void;
+  plan(item: ProgressItem): void;
+  log(item: ProgressItem): void;
+  edit(item: ProgressItem): void;
+  finish(item: ProgressItem): void;
 }) {
-  if (!tasks.length) return null;
+  if (!items.length) return null;
   return (
     <section className={styles.effortShelf}>
-      <h2>Tasks in progress</h2>
+      <h2>In progress</h2>
       <ul>
-        {tasks.map((task) => (
-          <li key={task.id}>
+        {items.map((item) => (
+          <li key={item.id}>
             <h3>
-              {task.show_in_tasks ? (
-                <Link href={`/tasks/${task.id}`}>{task.title}</Link>
+              {item.show_in_tasks ? (
+                <Link href={`/tasks/${item.id}`}>{item.title}</Link>
               ) : (
-                task.title
+                item.title
               )}
             </h3>
-            <EffortProgress task={task} />
+            <EffortProgress item={item} />
             <div className={styles.blockActions}>
               <Button
                 size="sm"
                 variant="secondary"
                 disabled={busy}
-                onClick={() => log(task)}
+                onClick={() => log(item)}
               >
                 Log time
               </Button>
@@ -72,7 +72,7 @@ export function ProgressTasks({
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() => plan(task)}
+                onClick={() => plan(item)}
               >
                 Plan another block
               </Button>
@@ -80,7 +80,7 @@ export function ProgressTasks({
                 size="sm"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => edit(task)}
+                onClick={() => edit(item)}
               >
                 Edit total time
               </Button>
@@ -88,9 +88,9 @@ export function ProgressTasks({
                 size="sm"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => finish(task)}
+                onClick={() => finish(item)}
               >
-                Finish task
+                Finish
               </Button>
             </div>
           </li>

@@ -1,7 +1,14 @@
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   arrangeCalendarItems,
   calendarBounds,
+  minutesOf,
+  timelineScrollOffset,
   type CalendarPlacement as LayoutPlacement,
 } from "../domain/calendar-layout";
 import styles from "./planner.module.css";
@@ -32,14 +39,72 @@ function labelHour(minutes: number) {
 export function DayCalendar({
   items,
   empty,
+  focusKey,
+  focusTime,
+  focusItemId,
 }: {
   items: CalendarItem[];
   empty: ReactNode;
+  focusKey?: string;
+  focusTime?: string;
+  focusItemId?: string;
 }) {
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const lastFocusKey = useRef<string | null>(null);
+  const focusMinute = focusTime ? minutesOf(focusTime) : undefined;
+  const startLimit =
+    focusMinute === undefined
+      ? 6 * 60
+      : Math.min(
+          6 * 60,
+          Math.max(0, Math.floor((focusMinute - 180) / 60) * 60),
+        );
+  const endLimit =
+    focusMinute === undefined
+      ? 22 * 60
+      : Math.max(22 * 60, Math.ceil((focusMinute + 180) / 60) * 60);
+  const { start, end } = calendarBounds(items, startLimit, endLimit);
+  const height = (end - start) * pixelsPerMinute;
+
+  useLayoutEffect(() => {
+    if (!focusKey || !focusTime || items.length === 0) {
+      lastFocusKey.current = null;
+      return;
+    }
+
+    const viewport = window.matchMedia?.("(max-width: 480px)");
+    const focusCurrentTime = () => {
+      const isMobile = viewport?.matches ?? false;
+      const focusMarker = `${focusKey}:${isMobile ? "mobile" : "desktop"}`;
+      if (lastFocusKey.current === focusMarker) return;
+
+      if (isMobile) {
+        if (!focusItemId) return;
+        const currentItem = document.getElementById(
+          `planner-entry-${focusItemId}-mobile`,
+        );
+        if (!currentItem) return;
+        currentItem.scrollIntoView({ block: "center" });
+      } else {
+        const timeline = timelineRef.current;
+        if (!timeline || timeline.clientHeight === 0) return;
+        timeline.scrollTop = timelineScrollOffset(
+          start,
+          focusTime,
+          timeline.clientHeight,
+          pixelsPerMinute,
+        );
+      }
+      lastFocusKey.current = focusMarker;
+    };
+
+    focusCurrentTime();
+    viewport?.addEventListener("change", focusCurrentTime);
+    return () => viewport?.removeEventListener("change", focusCurrentTime);
+  }, [focusItemId, focusKey, focusTime, items.length, start]);
+
   if (items.length === 0) return <>{empty}</>;
 
-  const { start, end } = calendarBounds(items);
-  const height = (end - start) * pixelsPerMinute;
   const hours = Array.from(
     { length: Math.floor((end - start) / 60) + 1 },
     (_, index) => start + index * 60,
@@ -55,6 +120,7 @@ export function DayCalendar({
     <div className={styles.calendarView}>
       <div className={styles.calendarDesktop}>
         <div
+          ref={timelineRef}
           className={styles.calendarTimeline}
           role="region"
           aria-label="Daily schedule"

@@ -13,7 +13,7 @@ export type WeekCalendarEntry = {
   title: string;
   time: string;
   kind: string;
-  status: "open" | "done" | "skipped";
+  status: "open" | "done" | "skipped" | "excused";
 };
 
 const weekday = new Intl.DateTimeFormat("en", {
@@ -154,7 +154,11 @@ export function WeekCalendar({
                       data-status={entry.status}
                     >
                       <strong>{entry.title}</strong>
-                      <small>{startLabel(entry.start)}</small>
+                      <small>
+                        {entry.status === "excused"
+                          ? `Excused · ${startLabel(entry.start)}`
+                          : startLabel(entry.start)}
+                      </small>
                     </span>
                   ))
                 )}
@@ -229,8 +233,8 @@ export function WeekCalendar({
                         data-kind={item.kind}
                         data-status={item.status}
                         data-compact={placement.compact}
-                        aria-label={`${item.title}, ${item.time}, ${fullDate.format(dateValue(date))}`}
-                        title={`${item.title} · ${item.time}`}
+                        aria-label={`${item.title}, ${item.time}${item.status === "excused" ? ", excused, streak kept" : ""}, ${fullDate.format(dateValue(date))}`}
+                        title={`${item.title} · ${item.time}${item.status === "excused" ? " · Excused, streak kept" : ""}`}
                         style={{
                           top: placement.top + 2,
                           height: Math.max(placement.height - 4, 2),
@@ -240,7 +244,11 @@ export function WeekCalendar({
                         onClick={() => choose(date)}
                       >
                         <strong>{item.title}</strong>
-                        <small>{item.time}</small>
+                        <small>
+                          {item.status === "excused"
+                            ? `Excused · ${item.time}`
+                            : item.time}
+                        </small>
                       </button>
                     ))}
                   </div>

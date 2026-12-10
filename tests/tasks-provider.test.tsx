@@ -47,6 +47,7 @@ function Page() {
   const {
     tasks,
     loading,
+    busy,
     error,
     update,
     undoAction,
@@ -64,7 +65,9 @@ function Page() {
       <button onClick={() => void update(task.id, { title: "Edited title" })}>
         Edit
       </button>
-      <button onClick={() => void undo()}>Undo</button>
+      <button disabled={busy} onClick={() => void undo()}>
+        Undo
+      </button>
       <button onClick={() => void create("New task")}>Create</button>
       <button
         onClick={() =>
@@ -163,7 +166,11 @@ it("uses server tasks immediately without a mount fetch and supports editing and
   expect(gateway.list).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Edit"));
   await screen.findByText("Edited title");
-  fireEvent.click(screen.getByText("Undo"));
+  const undoButton = screen.getByRole("button", {
+    name: "Undo",
+  }) as HTMLButtonElement;
+  await waitFor(() => expect(undoButton.disabled).toBe(false));
+  fireEvent.click(undoButton);
   await screen.findByText(task.title);
   expect(gateway.update).toHaveBeenCalledTimes(2);
 });

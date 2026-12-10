@@ -1,5 +1,8 @@
 .app-shell {
   min-height: 100svh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 .standalone-state {
   min-height: 100svh;
@@ -8,6 +11,10 @@
   padding: 28px 20px;
 }
 .workspace {
+  flex: 1 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
   max-width: 930px;
   margin: 34px auto 0;
   padding: 0 32px 35px;
@@ -72,28 +79,12 @@
   color: var(--subtle);
 }
 .notebook {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
   margin-top: 36px;
   --paper-margin: 14px;
   overflow: hidden;
-}
-.notebook-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 27px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 10px;
-  background: color-mix(in srgb, var(--background) 45%, var(--surface));
-}
-.save-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.save-status svg {
-  color: var(--accent);
 }
 .workspace-footer {
   display: flex;
@@ -128,41 +119,6 @@
 .keyboard-note span {
   margin: 0 9px;
 }
-.undo-toast {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--ink);
-  color: var(--surface);
-  border-radius: 10px;
-  padding: 8px 12px 8px 18px;
-  box-shadow: 0 8px 25px #00000020;
-  font-size: var(--text-small);
-  max-width: calc(100% - 24px);
-}
-.undo-toast > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.undo-toast button {
-  min-height: 34px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0 6px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-}
-.undo-toast button:hover:not(:disabled) {
-  text-decoration: underline;
-}
 @media (min-width: 1000px) {
   .workspace {
     max-width: 1280px;
@@ -193,9 +149,6 @@
   .notebook {
     margin-top: 29px;
   }
-  .notebook-footer {
-    padding: 14px 18px;
-  }
   .keyboard-note {
     display: none;
   }
@@ -222,15 +175,6 @@
     --paper-margin: 8px;
     margin-top: 25px;
   }
-  .notebook-footer {
-    padding: 14px 15px;
-    align-items: flex-start;
-    font-size: 10px;
-  }
-  .notebook-footer > span:last-child {
-    text-align: right;
-    max-width: 115px;
-  }
   .storage-note {
     font-size: 10px;
     gap: 5px;
@@ -238,9 +182,6 @@
   .workspace-footer button {
     padding: 0 7px;
     min-height: 44px;
-  }
-  .undo-toast {
-    bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
 

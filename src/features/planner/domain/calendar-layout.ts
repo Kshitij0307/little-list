@@ -15,6 +15,16 @@ export function minutesOf(time: string) {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
+export function timelineScrollOffset(
+  start: number,
+  time: string,
+  viewportHeight: number,
+  pixelsPerMinute: number,
+) {
+  const timePosition = (minutesOf(time) - start) * pixelsPerMinute;
+  return Math.max(0, timePosition - viewportHeight / 2);
+}
+
 export function calendarBounds(
   items: CalendarLayoutItem[],
   defaultStart = 6 * 60,

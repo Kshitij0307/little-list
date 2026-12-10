@@ -286,8 +286,8 @@ begin
       if previous.task_id is not distinct from selected_task and previous.title is null
         and previous.kind = block_kind and previous.day = target_day
         and previous.start_time is not distinct from target_time and previous.minutes = duration
-        and previous.fixed = case when operation = 'log-session' then false
-          else coalesce((command->>'fixed')::boolean, false) end
+        and previous.fixed = (case when operation = 'log-session' then false
+          else coalesce((command->>'fixed')::boolean, false) end)
         and (operation <> 'log-session' or
           (previous.status = 'done' and previous.actual_minutes = duration)) then
         return;

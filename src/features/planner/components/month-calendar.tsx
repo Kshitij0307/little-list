@@ -23,12 +23,15 @@ export function MonthCalendar({
       total: number;
       done: number;
       skipped: number;
+      excused: number;
+      statuses: Array<"open" | "done" | "skipped" | "excused">;
     }
   >;
   choose(date: string, fromPointer: boolean): void;
 }) {
   const lead = weekday(dates[0]) - 1;
   const cells = [...Array<null>(lead).fill(null), ...dates];
+  const hasExcused = [...counts.values()].some((count) => count.excused > 0);
 
   return (
     <div
@@ -49,7 +52,7 @@ export function MonthCalendar({
             const total = count?.total ?? 0;
             const dateLabel = fullDate.format(new Date(`${day}T00:00:00Z`));
             const summary = total
-              ? `${total} ${total === 1 ? "item" : "items"}, ${count?.done ?? 0} done, ${count?.skipped ?? 0} skipped`
+              ? `${total} ${total === 1 ? "item" : "items"}, ${count?.done ?? 0} done, ${count?.skipped ?? 0} skipped, ${count?.excused ?? 0} excused`
               : "No items";
             return (
               <button
@@ -68,8 +71,8 @@ export function MonthCalendar({
                 {total > 0 && (
                   <>
                     <span className={styles.monthDots} aria-hidden="true">
-                      {Array.from({ length: Math.min(5, total) }, (_, i) => (
-                        <i key={i} data-done={i < (count?.done ?? 0)} />
+                      {(count?.statuses ?? []).slice(0, 5).map((status, i) => (
+                        <i key={i} data-status={status} />
                       ))}
                     </span>
                     <span className={styles.monthCount}>
@@ -83,6 +86,11 @@ export function MonthCalendar({
           })}
         </div>
       ))}
+      {hasExcused && (
+        <p className={styles.monthExcusedLegend}>
+          <i aria-hidden="true" /> Excused · streak kept
+        </p>
+      )}
     </div>
   );
 }

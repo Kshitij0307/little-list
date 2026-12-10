@@ -5,6 +5,7 @@ import {
   TaskRepositoryError,
 } from "@/features/tasks/server/repository";
 import { planReadSchema, type PlanCommand } from "../domain/plan";
+import { roadmapConflict, roadmapSchema, sameRoadmap, type SaveRoadmap } from "../domain/roadmap";
 import { calendarDates, homeDate, type CalendarSpan } from "../domain/calendar";
 import {
   applyRoutineCommand,
@@ -35,6 +36,7 @@ export async function readPlanner(
   date: string | null,
   taskId?: string,
   span: CalendarSpan = "day",
+  includeRoadmaps = false,
 ) {
   const { client, user } = await requireTaskSession();
   const settings = await client
@@ -49,6 +51,25 @@ export async function readPlanner(
     return { userId: user.id, zone, blocks: [], linked: [] };
 
   const dates = date ? calendarDates(date, span) : [];
+  if (taskId) {
+    const selectedTask = await client
+      .from("tasks")
+      .select("id")
+      .eq("id", taskId)
+      .eq("show_in_tasks", true)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (selectedTask.error)
+      throw new TaskRepositoryError("Unable to load this task’s plan.");
+    if (!selectedTask.data)
+      return {
+        userId: user.id,
+        zone,
+        blocks: [],
+        linked: [],
+        effort: [],
+      };
+  }
   const effort = await client.rpc("read_planner_effort", {
     selected_task: taskId ?? null,
   });
@@ -61,14 +82,12 @@ export async function readPlanner(
     const query = client
       .from("planner_blocks")
       .select(
-        `id, task_id, title, kind, day, start_time, minutes, fixed, status, actual_minutes, recorded_at, updated_at, tasks${taskId ? "!inner" : ""}(id,title,status,deleted_at,show_in_tasks,estimated_minutes)`,
+        `id, task_id, source_task_id, title, kind, day, start_time, minutes, fixed, status, actual_minutes, recorded_at, updated_at, tasks${taskId ? "!inner" : ""}(id,title,status,deleted_at,show_in_tasks,estimated_minutes)`,
       )
       .eq("user_id", user.id);
     const page = await (taskId
       ? query
-          .eq("task_id", taskId)
-          .eq("tasks.show_in_tasks", true)
-          .is("tasks.deleted_at", null)
+          .or(`task_id.eq.${taskId},source_task_id.eq.${taskId}`)
           .order("day", { ascending: false })
           .order("id")
           .limit(12)
@@ -101,6 +120,7 @@ export async function readPlanner(
     routineStreaks:
       routineState && today ? routineStreaksForDate(routineState, today) : [],
     linked: [...linked.values()],
+    roadmaps: includeRoadmaps && !taskId ? await readRoadmaps({ client, user }) : [],
     effort: effort?.data ?? [],
     blocks: blocks.map((block) => ({
       ...block,
@@ -127,9 +147,41 @@ export async function writePlanner(
     command.action === "routine-save" ||
     command.action === "routine-move" ||
     command.action === "routine-status" ||
-    command.action === "routine-delete"
+    command.action === "routine-delete" ||
+    command.action === "routine-close-day"
   ) {
     await writeRoutine(session, command);
+    return;
+  }
+  if (command.action === "roadmap-save") {
+    await writeRoadmap(session, command);
+    return;
+  }
+  if (command.action === "progress-create") {
+    const { error } = await client.rpc("create_planner_progress_item", {
+      task_id: command.taskId,
+      item_title: command.title,
+      total_minutes: command.estimatedMinutes,
+    });
+    if (error?.code === "23505" || error?.code === "23514")
+      throw new TaskConflictError("This progress item could not be added.");
+    if (error) throw new TaskRepositoryError("Unable to add to progress.");
+    return;
+  }
+  if (
+    (command.action === "link" || command.action === "one-off") &&
+    command.sourceTaskId
+  ) {
+    const { error } = await client.rpc("write_planner_task_schedule", {
+      command,
+    });
+    if (error?.code === "23505" || error?.code === "23514")
+      throw new TaskConflictError(
+        error.message.includes("already scheduled")
+          ? "This task is already scheduled in Planner."
+          : "This booking or task changed. Refresh and try again.",
+      );
+    if (error) throw new TaskRepositoryError("Unable to save your plan.");
     return;
   }
   const { error } = await client.rpc("write_planner", { command });
@@ -183,4 +235,35 @@ async function writeRoutine(session: Session, command: RoutineCommand) {
   throw new TaskConflictError(
     "Your routines changed. Refresh Planner and try again.",
   );
+}
+
+async function readRoadmaps({ client, user }: Session) {
+  const roadmaps = [];
+  const size = 100;
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await client.from("planner_roadmaps")
+      .select("roadmap").eq("user_id", user.id)
+      .order("created_at").order("id").range(offset, offset + size - 1);
+    if (error) throw new TaskRepositoryError("Unable to load your roadmaps.");
+    roadmaps.push(...data.map(({ roadmap }) => roadmapSchema.parse(roadmap)));
+    if (data.length < size) return roadmaps;
+  }
+}
+
+async function writeRoadmap({ client, user }: Session, { previous, roadmap }: SaveRoadmap) {
+  const table = () => client.from("planner_roadmaps");
+  if (previous === roadmap.revision) throw new TaskConflictError(roadmapConflict);
+  const result = previous === null
+    ? await table().insert({ id: roadmap.id, user_id: user.id, revision: roadmap.revision, roadmap }).select("id").maybeSingle()
+    : await table().update({ revision: roadmap.revision, roadmap })
+        .eq("id", roadmap.id).eq("user_id", user.id).eq("revision", previous)
+        .select("id").maybeSingle();
+  if (result.data) return;
+  if (result.error && result.error.code !== "23505")
+    throw new TaskRepositoryError("Unable to save your roadmap.");
+  const current = await table().select("roadmap").eq("id", roadmap.id)
+    .eq("user_id", user.id).maybeSingle();
+  if (current.error) throw new TaskRepositoryError("Unable to save your roadmap.");
+  if (current.data && sameRoadmap(roadmapSchema.parse(current.data.roadmap), roadmap)) return;
+  throw new TaskConflictError(roadmapConflict);
 }

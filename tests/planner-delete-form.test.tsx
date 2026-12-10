@@ -33,7 +33,7 @@ const block: Block = {
   updated_at: "2026-11-25T08:00:00Z",
 };
 
-it("requires an explicit choice before deleting a Planner progress task", async () => {
+it("requires an explicit choice before deleting a Planner progress item", async () => {
   const save = vi.fn<(command: PlanCommand) => Promise<void>>(async () => {});
   render(
     <DeleteForm

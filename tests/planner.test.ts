@@ -146,6 +146,34 @@ it("keeps Planner one-offs out of Tasks and preserves the original booking", asy
   ]);
 });
 
+it("adds an undated progress item without exposing it in Little List", async () => {
+  const command = {
+    action: "progress-create",
+    taskId: crypto.randomUUID(),
+    title: "Complete course",
+    estimatedMinutes: 240,
+  } satisfies PlanCommand;
+  await planner.write(command);
+  await planner.write(command);
+
+  const plan = await planner.list(date);
+  expect(plan.blocks).toEqual([]);
+  expect(plan.effort).toMatchObject([
+    {
+      id: command.taskId,
+      title: command.title,
+      show_in_tasks: false,
+      estimated_minutes: 240,
+      recorded_minutes: 0,
+    },
+  ]);
+  expect((await tasks.list()).tasks).toEqual([]);
+
+  await expect(
+    planner.write({ ...command, title: "Changed after timeout" }),
+  ).rejects.toThrow("changed");
+});
+
 it("keeps a linked session and its dated history across task changes, including deletion and restore", async () => {
   const id = crypto.randomUUID();
   const blockId = crypto.randomUUID();
@@ -174,6 +202,46 @@ it("keeps a linked session and its dated history across task changes, including 
   expect(deleted.linked[0].deleted_at).toBeTruthy();
   await tasks.update(id, { deleted_at: null });
   expect((await planner.list(date)).linked[0].deleted_at).toBeNull();
+});
+
+it("keeps the Little List source on a Progress booking and prevents duplicates", async () => {
+  const sourceTaskId = crypto.randomUUID();
+  await tasks.create(
+    createTaskSchema.parse({
+      id: sourceTaskId,
+      title: "Read a course",
+    }),
+  );
+  const progressTaskId = crypto.randomUUID();
+  const command = {
+    action: "one-off" as const,
+    id: crypto.randomUUID(),
+    sourceTaskId,
+    task: {
+      id: progressTaskId,
+      title: "Read a course",
+      estimated_minutes: 240,
+    },
+    booking,
+  };
+
+  await planner.write(command);
+
+  const scheduled = await planner.list(null, sourceTaskId);
+  expect(scheduled.blocks).toMatchObject([
+    {
+      id: command.id,
+      task_id: progressTaskId,
+      source_task_id: sourceTaskId,
+    },
+  ]);
+  await expect(
+    planner.write({
+      ...command,
+      id: crypto.randomUUID(),
+      task: { ...command.task, id: crypto.randomUUID() },
+    }),
+  ).rejects.toThrow("already scheduled");
 });
 
 it("rejects stale moves and bookings that extend past their home day", async () => {

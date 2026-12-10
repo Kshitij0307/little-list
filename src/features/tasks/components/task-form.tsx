@@ -14,15 +14,30 @@ import {
 } from "../domain/task";
 import { useTaskForm } from "../hooks/use-task-form";
 import { useUnsavedChangesGuard } from "@/components/unsaved-changes-provider";
+
+export type ScheduleStatus =
+  | { status: "checking" }
+  | { status: "available" }
+  | { status: "scheduled"; date: string }
+  | { status: "error" };
+
 export function TaskForm({
   task,
   busy,
   onSave,
+  onSchedule,
+  scheduleStatus = { status: "available" },
+  scheduledDateLabel,
+  onRetrySchedule,
   onMoveToMainList,
 }: {
   task: Task;
   busy: boolean;
   onSave(patch: TaskPatch): Promise<boolean>;
+  onSchedule?(): void;
+  scheduleStatus?: ScheduleStatus;
+  scheduledDateLabel?: string;
+  onRetrySchedule?(): void;
   onMoveToMainList?(): Promise<boolean>;
 }) {
   const { values, change, save, dirty, validationError } = useTaskForm(
@@ -186,6 +201,46 @@ export function TaskForm({
         </p>
       )}
       <div className={formStyles["editor-footer"]}>
+        {onSchedule && (
+          <div className={formStyles["schedule-control"]}>
+            {scheduleStatus.status === "checking" && (
+              <p className={formStyles["schedule-message"]} role="status">
+                Checking Planner…
+              </p>
+            )}
+            {scheduleStatus.status === "available" && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || dirty}
+                onClick={onSchedule}
+              >
+                <CalendarDays size={14} /> Schedule in Planner
+              </Button>
+            )}
+            {scheduleStatus.status === "scheduled" && scheduledDateLabel && (
+              <p className={formStyles["schedule-message"]} role="status">
+                <CalendarDays size={14} aria-hidden="true" /> Scheduled in
+                Planner for {scheduledDateLabel}
+              </p>
+            )}
+            {scheduleStatus.status === "error" && (
+              <div className={formStyles["schedule-error"]}>
+                <p className={formStyles["schedule-message"]} role="alert">
+                  Couldn’t check Planner.
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onRetrySchedule?.()}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         <Button type="submit" disabled={busy || !dirty}>
           {busy ? "Saving…" : "Save changes"}
         </Button>

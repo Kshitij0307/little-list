@@ -38,7 +38,13 @@ export default async function NotebookLayout({
       initialState={initialState}
     >
       <NotebookWorkspace
-        account={session ? <AccountMenu email={session.user.email} /> : null}
+        account={
+          session ? (
+            <AccountMenu email={session.user.email ?? undefined} mode="cloud" />
+          ) : mode === "local" ? (
+            <AccountMenu email="demo@littlelist.test" mode="local" />
+          ) : null
+        }
       >
         {children}
       </NotebookWorkspace>

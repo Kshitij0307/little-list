@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceMenu } from "@/components/ui/choice-menu";
 import { TimePicker } from "@/components/ui/time-picker";
@@ -13,7 +13,12 @@ import {
   type PlanCommand,
   type PlanRead,
 } from "../domain/plan";
-import { occurrencesForDates, type Occurrence } from "../domain/routines";
+import {
+  occurrencesForDates,
+  tracksRoutineStreak,
+  type Occurrence,
+  type RoutineStatus,
+} from "../domain/routines";
 import { minutesBetween, timeAfterMinutes } from "../domain/time-range";
 import { canCompletePlan, futurePlanMessage } from "../domain/completion";
 import { carryIds } from "../domain/carry";
@@ -58,12 +63,16 @@ function TomorrowRow({
   read,
   busy,
   save,
+  trackedRoutine,
+  cancelExcuse,
   onEditingChange,
 }: {
   entry: Entry;
   read: PlanRead;
   busy: boolean;
   save(command: PlanCommand): Promise<void>;
+  trackedRoutine: boolean;
+  cancelExcuse(entry: Occurrence): void;
   onEditingChange(editing: boolean): void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -77,10 +86,12 @@ function TomorrowRow({
   const [draftTime, setDraftTime] = useState<string | null | undefined>(
     undefined,
   );
-  const [draftStatus, setDraftStatus] = useState<"open" | null>(null);
+  const [draftStatus, setDraftStatus] = useState<RoutineStatus | null>(null);
   const [reopenVersion, setReopenVersion] = useState<string | null>(null);
   const [savedTiming, setSavedTiming] = useState({ start, end });
   const duration = start ? minutesBetween(start, end) : entry.booking.minutes;
+  const pendingStatus = draftStatus === entry.status ? null : draftStatus;
+  const effectiveStatus = pendingStatus ?? entry.status;
 
   async function reopen() {
     const changeId = crypto.randomUUID();
@@ -166,6 +177,28 @@ function TomorrowRow({
     }
   }
 
+  async function excuse() {
+    if (entry.kind !== "routine") return;
+    try {
+      await save({
+        action: "routine-status",
+        routineId: entry.routineId,
+        originalDate: entry.originalDate,
+        version: entry.version,
+        changeId: crypto.randomUUID(),
+        status: "excused",
+      });
+      setDraftStatus("excused");
+      setError("");
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn’t excuse this occurrence.",
+      );
+    }
+  }
+
   return (
     <div className={styles.eveningItem}>
       <div className={styles.eveningItemHeader}>
@@ -176,39 +209,69 @@ function TomorrowRow({
             {timeLabel(
               draftTime === undefined ? entry.booking.time : draftTime,
             )}
-            {entry.status !== "open" &&
-              !draftStatus &&
-              ` · ${entry.status === "done" ? "Done" : "Skipped"}`}
+            {effectiveStatus === "excused"
+              ? " · Excused · streak kept"
+              : effectiveStatus !== "open"
+                ? ` · ${effectiveStatus === "done" ? "Done" : "Skipped"}`
+                : ""}
           </span>
         </div>
-        {entry.status === "open" || draftStatus ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              if (editing) {
-                setStart(savedTiming.start);
-                setEnd(savedTiming.end);
-              }
-              setEditing(!editing);
-              onEditingChange(!editing);
-            }}
-          >
-            {editing ? "Cancel" : "Change time"}
-          </Button>
-        ) : entry.kind === "routine" ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void reopen()}
-          >
-            Reopen
-          </Button>
-        ) : null}
+        <div className={styles.eveningActions}>
+          {trackedRoutine && effectiveStatus === "open" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void excuse()}
+            >
+              Excuse this time
+            </Button>
+          )}
+          {trackedRoutine && pendingStatus === "excused" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                if (entry.kind === "routine") cancelExcuse(entry);
+                setDraftStatus(null);
+              }}
+            >
+              Undo choice
+            </Button>
+          )}
+          {effectiveStatus === "open" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                if (editing) {
+                  setStart(savedTiming.start);
+                  setEnd(savedTiming.end);
+                }
+                setEditing(!editing);
+                onEditingChange(!editing);
+              }}
+            >
+              {editing ? "Cancel" : "Change time"}
+            </Button>
+          ) : entry.kind === "routine" &&
+            (effectiveStatus !== "excused" || pendingStatus === null) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void reopen()}
+            >
+              Reopen
+            </Button>
+          ) : null}
+        </div>
       </div>
       {editing && (
         <div className={styles.eveningTiming}>
@@ -296,6 +359,7 @@ export function EveningFlow({
   const reviewLabel = relativeLabel(reviewDate);
   const nextLabel = relativeLabel(tomorrow);
   const [step, setStep] = useState<"review" | "plan">("review");
+  const discardHeadingId = useId();
   const [read, setRead] = useState<PlanRead>();
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
@@ -307,7 +371,7 @@ export function EveningFlow({
   const [end, setEnd] = useState("09:30");
   const addIds = useRef<{ block: string; task: string } | null>(null);
   const [decisions, setDecisions] = useState<
-    Record<string, "done" | "skipped" | "carry">
+    Record<string, "done" | "skipped" | "carry" | "excused">
   >({});
   const [confirmClose, setConfirmClose] = useState(false);
   const [tomorrowDraft, setTomorrowDraft] = useState<PlanCommand[]>([]);
@@ -321,7 +385,10 @@ export function EveningFlow({
     .map((entry) => entry.id)
     .join(",");
 
-  function decide(entry: Entry, choice: "done" | "skipped" | "carry") {
+  function decide(
+    entry: Entry,
+    choice: "done" | "skipped" | "carry" | "excused",
+  ) {
     decisionEntries.current.set(entry.id, entry);
     setDecisions((current) => ({ ...current, [entry.id]: choice }));
   }
@@ -358,8 +425,29 @@ export function EveningFlow({
   }, [loadTomorrow, tomorrow, entryIds]);
 
   const tomorrowEntries = read ? readTomorrow(read, tomorrow) : [];
-  const unresolved = todayEntries.filter((entry) => entry.status !== "done");
+  const unresolved = todayEntries.filter((entry) => entry.status === "open");
   const done = todayEntries.filter((entry) => entry.status === "done");
+  const skipped = todayEntries.filter((entry) => entry.status === "skipped");
+  const excused = todayEntries.filter((entry) => entry.status === "excused");
+  const doneCount =
+    done.length +
+    Object.values(decisions).filter((choice) => choice === "done").length;
+  const skippedCount =
+    skipped.length +
+    Object.values(decisions).filter(
+      (choice) => choice === "skipped" || choice === "carry",
+    ).length;
+  const excusedCount =
+    excused.length +
+    Object.values(decisions).filter((choice) => choice === "excused").length;
+  const openCount = unresolved.filter((entry) => !decisions[entry.id]).length;
+  const allDone =
+    todayEntries.length > 0 && done.length === todayEntries.length;
+  const reviewComplete =
+    todayEntries.length > 0 &&
+    todayEntries.every(
+      (entry) => entry.status !== "open" || Boolean(decisions[entry.id]),
+    );
   const available = tasks.filter(
     (task) =>
       task.show_in_tasks &&
@@ -367,7 +455,7 @@ export function EveningFlow({
       !task.deleted_at &&
       task.status !== "done",
   );
-  const progressTasks = todayRead.effort.filter(
+  const progressItems = todayRead.effort.filter(
     (task) => !task.deleted_at && task.status !== "done",
   );
 
@@ -376,27 +464,29 @@ export function EveningFlow({
     await save(command);
   }
 
-  async function status(entry: Entry, next: "done" | "skipped") {
-    const command: PlanCommand =
-      entry.kind === "routine"
-        ? {
-            action: "routine-status",
-            routineId: entry.routineId,
-            originalDate: entry.originalDate,
-            version: entry.version,
-            changeId: crypto.randomUUID(),
-            status: next,
-          }
-        : {
-            action: "status",
-            id: entry.id,
-            version: entry.updated_at,
-            status: next,
-            ...(entry.kind === "session" && next === "done"
-              ? { actualMinutes: entry.booking.minutes }
-              : {}),
-          };
-    await persist(command);
+  async function status(entry: Entry, next: RoutineStatus) {
+    if (entry.kind === "routine") {
+      await persist({
+        action: "routine-status",
+        routineId: entry.routineId,
+        originalDate: entry.originalDate,
+        version: entry.version,
+        changeId: crypto.randomUUID(),
+        status: next,
+      });
+      return;
+    }
+    if (next === "excused")
+      throw new Error("Only tracked routines can be excused.");
+    await persist({
+      action: "status",
+      id: entry.id,
+      version: entry.updated_at,
+      status: next,
+      ...(entry.kind === "session" && next === "done"
+        ? { actualMinutes: entry.booking.minutes }
+        : {}),
+    });
   }
 
   async function carry(entry: Block) {
@@ -472,6 +562,7 @@ export function EveningFlow({
           current.filter((item) => item !== command),
         );
       }
+      await persist({ action: "routine-close-day", date: reviewDate });
       close();
     } catch (failure) {
       setError(
@@ -512,10 +603,25 @@ export function EveningFlow({
           : command.action === "routine-move" && item.action === "routine-move"
             ? item.routineId !== command.routineId ||
               item.originalDate !== command.originalDate
-            : true,
+            : command.action === "routine-status" &&
+                item.action === "routine-status"
+              ? item.routineId !== command.routineId ||
+                item.originalDate !== command.originalDate
+              : true,
       ),
       command,
     ]);
+  }
+
+  function cancelTomorrowExcuse(entry: Occurrence) {
+    setTomorrowDraft((current) =>
+      current.filter(
+        (command) =>
+          command.action !== "routine-status" ||
+          command.routineId !== entry.routineId ||
+          command.originalDate !== entry.originalDate,
+      ),
+    );
   }
 
   async function add() {
@@ -530,7 +636,7 @@ export function EveningFlow({
     };
     if (
       kind !== "one-off" &&
-      !(kind === "link" ? available : progressTasks).some(
+      !(kind === "link" ? available : progressItems).some(
         (task) => task.id === taskId,
       )
     ) {
@@ -587,7 +693,7 @@ export function EveningFlow({
   return (
     <PlannerDialog
       title={step === "review" ? `Review ${reviewLabel}` : `Plan ${nextLabel}`}
-      submitLabel={step === "review" ? `Continue to ${nextLabel}` : "Finish"}
+      submitLabel={step === "review" ? `Continue to ${nextLabel}` : "Close day"}
       cancelLabel="Close"
       hasChanges={
         Object.keys(decisions).length > 0 ||
@@ -597,8 +703,31 @@ export function EveningFlow({
       error={error}
       busy={busy || working}
       paused={paused}
-      close={requestClose}
+      close={confirmClose ? () => setConfirmClose(false) : requestClose}
       submit={submit}
+      hideCloseButton={confirmClose}
+      footer={
+        confirmClose ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || working}
+              onClick={() => setConfirmClose(false)}
+            >
+              Continue editing
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              disabled={busy || working}
+              onClick={close}
+            >
+              Discard changes
+            </Button>
+          </>
+        ) : undefined
+      }
     >
       <div className={styles.eveningFlow}>
         <p className={styles.dayContext}>
@@ -606,127 +735,83 @@ export function EveningFlow({
             new Date(`${step === "review" ? reviewDate : tomorrow}T00:00:00Z`),
           )}
         </p>
+        {!confirmClose && step === "plan" && (
+          <p className={styles.muted}>
+            Close {reviewLabel} to update its routine streaks. Any tracked
+            routine left open will count as missed. Your plan is for {nextLabel}
+            .
+          </p>
+        )}
         {confirmClose ? (
           <div
             className={styles.eveningItem}
-            role="alertdialog"
-            aria-label="Discard review changes"
+            role="group"
+            aria-labelledby={discardHeadingId}
           >
-            <h3>Discard review changes?</h3>
+            <h3 id={discardHeadingId}>Discard review changes?</h3>
             <p>
               {saveAttempted
                 ? "Some changes may already be saved. Closing discards only the remaining draft changes."
                 : "Your choices in this review haven’t been saved."}
             </p>
-            <div className={styles.eveningActions}>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setConfirmClose(false)}
-              >
-                Continue editing
-              </Button>
-              <Button type="button" onClick={close}>
-                Discard changes
-              </Button>
-            </div>
           </div>
         ) : step === "review" ? (
           <>
             <p className={styles.muted}>
-              {done.length +
-                Object.values(decisions).filter((choice) => choice === "done")
-                  .length}{" "}
-              done ·{" "}
-              {
-                unresolved.filter(
-                  (entry) => entry.status === "open" && !decisions[entry.id],
-                ).length
-              }{" "}
-              open ·{" "}
-              {
-                unresolved.filter(
-                  (entry) =>
-                    entry.status === "skipped" ||
-                    decisions[entry.id] === "skipped" ||
-                    decisions[entry.id] === "carry",
-                ).length
-              }{" "}
-              skipped
+              {doneCount} done · {openCount} open · {skippedCount} skipped
+              {excusedCount > 0 && <> · {excusedCount} excused · streak kept</>}
             </p>
-            <h3>Still to decide</h3>
-            {unresolved.length === 0 ? (
-              <p>Everything on {reviewLabel}’s page is accounted for.</p>
+            {allDone ? (
+              <>
+                <h3>All done</h3>
+                <p>Everything planned for {reviewLabel} is complete.</p>
+              </>
+            ) : todayEntries.length === 0 ? (
+              <>
+                <h3>Nothing to review</h3>
+                <p>No plans were scheduled for {reviewLabel}.</p>
+              </>
             ) : (
-              unresolved
-                .filter(
-                  (entry) => entry.status === "open" || decisions[entry.id],
-                )
-                .map((entry) => (
-                  <div className={styles.eveningItem} key={entry.id}>
-                    <div className={styles.eveningItemHeader}>
-                      <div className={styles.eveningItemText}>
-                        <strong>{label(entry, todayRead)}</strong>
-                        <span>
-                          {decisions[entry.id] === "carry"
-                            ? `Carrying to ${nextLabel}`
-                            : decisions[entry.id] === "done"
-                              ? `Done for ${reviewLabel}`
-                              : decisions[entry.id] === "skipped" ||
-                                  entry.status === "skipped"
-                                ? "Skipped"
-                                : "Open"}
-                          {entry.kind === "routine"
-                            ? " · repeats on its usual days"
-                            : ""}
-                        </span>
+              <>
+                <h3>
+                  {reviewComplete
+                    ? Object.keys(decisions).length > 0
+                      ? "Ready to finish"
+                      : "Review complete"
+                    : "Still to decide"}
+                </h3>
+                {reviewComplete && Object.keys(decisions).length === 0 && (
+                  <p>Every plan for {reviewLabel} has been accounted for.</p>
+                )}
+                {unresolved
+                  .filter(
+                    (entry) => entry.status === "open" || decisions[entry.id],
+                  )
+                  .map((entry) => (
+                    <div className={styles.eveningItem} key={entry.id}>
+                      <div className={styles.eveningItemHeader}>
+                        <div className={styles.eveningItemText}>
+                          <strong>{label(entry, todayRead)}</strong>
+                          <span>
+                            {decisions[entry.id] === "carry"
+                              ? `Carrying to ${nextLabel}`
+                              : decisions[entry.id] === "done"
+                                ? `Done for ${reviewLabel}`
+                                : decisions[entry.id] === "excused" ||
+                                    entry.status === "excused"
+                                  ? "Excused · streak kept"
+                                  : decisions[entry.id] === "skipped" ||
+                                      entry.status === "skipped"
+                                    ? "Skipped"
+                                    : "Open"}
+                            {entry.kind === "routine"
+                              ? " · repeats on its usual days"
+                              : ""}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <div className={styles.eveningActions}>
-                      {!decisions[entry.id] && entry.status === "open" && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            busy ||
-                            working ||
-                            !canCompletePlan(
-                              entry.booking,
-                              todayRead.zone ?? "UTC",
-                              now,
-                            )
-                          }
-                          title={
-                            !canCompletePlan(
-                              entry.booking,
-                              todayRead.zone ?? "UTC",
-                              now,
-                            )
-                              ? futurePlanMessage
-                              : undefined
-                          }
-                          onClick={() => decide(entry, "done")}
-                        >
-                          {entry.kind === "session"
-                            ? `Done for ${reviewLabel}`
-                            : "Done"}
-                        </Button>
-                      )}
-                      {!decisions[entry.id] && entry.status === "open" && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy || working}
-                          onClick={() => decide(entry, "skipped")}
-                        >
-                          Skip
-                        </Button>
-                      )}
-                      {!decisions[entry.id] &&
-                        entry.status === "open" &&
-                        entry.kind !== "routine" && (
+                      <div className={styles.eveningActions}>
+                        {!decisions[entry.id] && entry.status === "open" && (
                           <Button
                             type="button"
                             size="sm"
@@ -734,19 +819,80 @@ export function EveningFlow({
                             disabled={
                               busy ||
                               working ||
-                              tomorrowEntries.some(
-                                (item) =>
-                                  item.id === carryTargets[entry.id]?.block,
+                              !canCompletePlan(
+                                entry.booking,
+                                todayRead.zone ?? "UTC",
+                                now,
                               )
                             }
-                            onClick={() => decide(entry, "carry")}
+                            title={
+                              !canCompletePlan(
+                                entry.booking,
+                                todayRead.zone ?? "UTC",
+                                now,
+                              )
+                                ? futurePlanMessage
+                                : undefined
+                            }
+                            onClick={() => decide(entry, "done")}
                           >
-                            Carry to {nextLabel}
+                            {entry.kind === "session"
+                              ? `Done for ${reviewLabel}`
+                              : "Done"}
                           </Button>
                         )}
+                        {!decisions[entry.id] &&
+                          entry.status === "open" &&
+                          entry.kind === "routine" &&
+                          tracksRoutineStreak(
+                            todayRead.routineState,
+                            entry,
+                          ) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy || working}
+                              onClick={() => decide(entry, "excused")}
+                            >
+                              Excuse this time
+                            </Button>
+                          )}
+                        {!decisions[entry.id] && entry.status === "open" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || working}
+                            onClick={() => decide(entry, "skipped")}
+                          >
+                            Skip
+                          </Button>
+                        )}
+                        {!decisions[entry.id] &&
+                          entry.status === "open" &&
+                          entry.kind !== "routine" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                busy ||
+                                working ||
+                                tomorrowEntries.some(
+                                  (item) =>
+                                    item.id === carryTargets[entry.id]?.block,
+                                )
+                              }
+                              onClick={() => decide(entry, "carry")}
+                            >
+                              Carry to {nextLabel}
+                            </Button>
+                          )}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  ))}
+              </>
             )}
             {done.length > 0 && (
               <details className={styles.dayReview}>
@@ -755,6 +901,28 @@ export function EveningFlow({
                 </summary>
                 <ul>
                   {done.map((entry) => (
+                    <li key={entry.id}>{label(entry, todayRead)}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {skipped.length > 0 && (
+              <details className={styles.dayReview}>
+                <summary>
+                  Skipped {reviewLabel} · {skipped.length}
+                </summary>
+                <ul>
+                  {skipped.map((entry) => (
+                    <li key={entry.id}>{label(entry, todayRead)}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {excused.length > 0 && (
+              <details className={styles.dayReview}>
+                <summary>Excused · streak kept · {excused.length}</summary>
+                <ul>
+                  {excused.map((entry) => (
                     <li key={entry.id}>{label(entry, todayRead)}</li>
                   ))}
                 </ul>
@@ -794,6 +962,11 @@ export function EveningFlow({
                   read={read}
                   busy={busy || working}
                   save={queueTomorrow}
+                  trackedRoutine={
+                    entry.kind === "routine" &&
+                    tracksRoutineStreak(read.routineState, entry)
+                  }
+                  cancelExcuse={cancelTomorrowExcuse}
                   onEditingChange={(editing) =>
                     setPendingTimeEdits((current) => {
                       const next = new Set(current);
@@ -861,17 +1034,17 @@ export function EveningFlow({
             ) : (
               <div className={styles.label}>
                 <label htmlFor="evening-task">
-                  {kind === "progress" ? "Progress task" : "Little List task"}
+                  {kind === "progress" ? "Progress item" : "Little List task"}
                 </label>
                 <ChoiceMenu
                   id="evening-task"
                   menuLabel={
-                    kind === "progress" ? "Progress task" : "Little List task"
+                    kind === "progress" ? "Progress item" : "Little List task"
                   }
                   value={taskId}
                   options={[
                     { value: "", label: "Choose a task" },
-                    ...(kind === "progress" ? progressTasks : available).map(
+                    ...(kind === "progress" ? progressItems : available).map(
                       (task) => ({
                         value: task.id,
                         label: task.title,

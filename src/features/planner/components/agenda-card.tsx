@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, Ellipsis, Minus } from "lucide-react";
+import { Check, Ellipsis, Minus, ShieldCheck } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Button } from "@/components/ui/button";
 import menu from "@/components/ui/dropdown-menu.module.css";
@@ -7,7 +7,12 @@ import type { CalendarPlacement } from "./day-calendar";
 import { StreakBadge } from "./routine-panels";
 import styles from "./planner.module.css";
 
-export type AgendaOption = "Move" | "Skip" | "Edit recorded time" | "Delete…";
+export type AgendaOption =
+  | "Move"
+  | "Skip"
+  | "Excuse this time"
+  | "Edit recorded time"
+  | "Delete…";
 export type CardAction = { label: string; run(): void };
 
 export function AgendaCard({
@@ -38,7 +43,7 @@ export function AgendaCard({
   conflicts?: string[];
   detail: string;
   kind: string;
-  status: "done" | "open" | "skipped";
+  status: "done" | "open" | "skipped" | "excused";
   active: boolean;
   streak?: number;
   progress?: React.ReactNode;
@@ -53,6 +58,8 @@ export function AgendaCard({
         <Check size={16} />
       ) : status === "skipped" ? (
         <Minus size={14} />
+      ) : status === "excused" ? (
+        <ShieldCheck size={15} />
       ) : null}
     </span>
   );

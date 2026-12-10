@@ -10,13 +10,14 @@ import {
   HardDrive,
   LoaderCircle,
   Sun,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotebookHeader } from "@/components/notebook-header";
 import paper from "@/components/ui/paper.module.css";
 import { NotebookStatus } from "@/components/notebook-status";
 import { NotebookNotice } from "@/components/notebook-notice";
+import { NotebookFooter } from "@/components/notebook-footer";
+import { NotebookToast } from "@/components/notebook-toast";
 import { localDate, mainTasks } from "../domain/task";
 import { useTaskContext } from "../hooks/tasks-provider";
 export function TaskWorkspace({
@@ -135,9 +136,9 @@ export function TaskWorkspace({
           aria-label="Your tasks"
         >
           {children}
-          <div className={workspaceStyles["notebook-footer"]}>
-            <span className={workspaceStyles["save-status"]} role="status">
-              {busy ? (
+          <NotebookFooter
+            status={
+              busy ? (
                 <>
                   <LoaderCircle size={13} className={feedbackStyles["spin"]} />
                   Saving…
@@ -158,14 +159,14 @@ export function TaskWorkspace({
                     ? "Saved on this browser"
                     : "Saved to your notebook"}
                 </>
-              )}
-            </span>
-            <span>
-              {completedToday
+              )
+            }
+            note={
+              completedToday
                 ? `${completedToday} ${completedToday === 1 ? "task" : "tasks"} finished today`
-                : "Every small step counts."}
-            </span>
-          </div>
+                : "Every small step counts."
+            }
+          />
         </section>
 
         <footer className={workspaceStyles["workspace-footer"]}>
@@ -203,16 +204,14 @@ export function TaskWorkspace({
       </main>
 
       {undoAction && (
-        <div className={workspaceStyles["undo-toast"]} role="status">
-          <Check size={16} />
-          <span>{undoAction.label}</span>
-          <button disabled={busy} onClick={() => void undo()}>
-            Undo
-          </button>
-          <button aria-label="Dismiss notification" onClick={dismissUndo}>
-            <X size={15} />
-          </button>
-        </div>
+        <NotebookToast
+          actionLabel="Undo"
+          actionDisabled={busy}
+          onAction={() => void undo()}
+          onDismiss={dismissUndo}
+        >
+          {undoAction.label}
+        </NotebookToast>
       )}
     </div>
   );

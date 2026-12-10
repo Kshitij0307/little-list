@@ -64,15 +64,19 @@ export function RoutineStreakPanel({
           {rows.map(({ streak, title: routineTitle }) => {
             const status = streak.paused
               ? "Paused"
-              : streak.todayStatus === "done"
-                ? "Done today"
-                : streak.todayStatus === "skipped"
-                  ? "Skipped today"
-                  : streak.todayStatus === "open"
-                    ? "Due today · still open"
-                    : streak.nextDate
-                      ? `Next ${weekdayDate.format(new Date(`${streak.nextDate}T00:00:00Z`))}`
-                      : "No upcoming sessions";
+              : streak.todayStatus === "excused"
+                ? "Excused today · streak kept"
+                : !streak.todayClosed && streak.todayStatus
+                  ? `${streak.todayStatus === "open" ? "Due" : streak.todayStatus === "done" ? "Done" : "Skipped"} today · close day to update`
+                  : streak.todayStatus === "done"
+                    ? "Done today"
+                    : streak.todayStatus === "skipped"
+                      ? "Skipped today"
+                      : streak.todayStatus === "open"
+                        ? "Missed today"
+                        : streak.nextDate
+                          ? `Next ${weekdayDate.format(new Date(`${streak.nextDate}T00:00:00Z`))}`
+                          : "No upcoming sessions";
             return (
               <li key={streak.routineId}>
                 <div className={styles.streakText}>

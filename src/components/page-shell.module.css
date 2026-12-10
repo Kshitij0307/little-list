@@ -20,6 +20,8 @@
   font-size: var(--text-small);
 }
 .footer {
+  margin-top: auto;
+  flex-shrink: 0;
   text-align: center;
   color: var(--muted);
   font-size: var(--text-small);

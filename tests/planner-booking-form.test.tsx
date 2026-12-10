@@ -36,7 +36,7 @@ it("continues a progress plan using session semantics", async () => {
     <BookingForm
       day="2026-12-08"
       linkedTask={task}
-      progressTasks={[task]}
+      progressItems={[task]}
       tasks={[]}
       save={save}
       close={vi.fn()}
@@ -56,12 +56,69 @@ it("continues a progress plan using session semantics", async () => {
   );
 });
 
+it("lets a scheduled Little List task be changed to a progress plan", async () => {
+  const save = vi.fn(async () => {});
+  const task = {
+    id: crypto.randomUUID(),
+    title: "Read notes",
+    status: "todo" as const,
+    deleted_at: null,
+    show_in_tasks: true,
+    estimated_minutes: null,
+  };
+  render(
+    <BookingForm
+      day="2026-12-09"
+      dateRange={{
+        min: "2026-12-01",
+        max: "2026-12-31",
+        period: "month",
+      }}
+      linkedTask={task}
+      chooseLinkedType
+      dialogTitle="Schedule in Planner"
+      progressItems={[]}
+      tasks={[]}
+      save={save}
+      close={vi.fn()}
+      busy={false}
+      paused={false}
+    />,
+  );
+
+  expect(screen.getByText("Date in this month")).toBeTruthy();
+  const typeChoice = screen.getByRole("button", { name: "Add as" });
+  fireEvent.keyDown(typeChoice, { key: "ArrowDown" });
+  const progressOption = await screen.findByRole("menuitemradio", {
+    name: "Progress",
+  });
+  fireEvent.keyDown(progressOption, { key: "Enter" });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Hours" }), {
+    target: { value: "4" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save block" }));
+
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "one-off",
+        sourceTaskId: task.id,
+        task: expect.objectContaining({
+          title: "Read notes",
+          estimated_minutes: 240,
+        }),
+        booking: { date: "2026-12-09", time: null, minutes: 30 },
+      }),
+    ),
+  );
+});
+
 it("saves the selected day's one-off with its duration and flexibility", async () => {
   const save = vi.fn<(command: PlanCommand) => Promise<void>>(async () => {});
   render(
     <BookingForm
       day="2026-11-25"
-      progressTasks={[]}
+      progressItems={[]}
       tasks={[]}
       save={save}
       close={vi.fn()}

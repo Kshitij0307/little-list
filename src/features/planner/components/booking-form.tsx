@@ -20,7 +20,7 @@ import {
   type Block,
   type PlanCommand,
   type LinkedTask,
-  type ProgressTask,
+  type ProgressItem,
 } from "../domain/plan";
 import { EstimatedEffortFields, readEstimatedEffort } from "./effort-form";
 import styles from "./planner.module.css";
@@ -37,7 +37,9 @@ export function BookingForm({
   dateRange,
   block,
   linkedTask,
-  progressTasks,
+  chooseLinkedType = false,
+  dialogTitle,
+  progressItems,
   defaultMinutes = 30,
   tasks,
   initialKind = "one-off",
@@ -50,7 +52,9 @@ export function BookingForm({
   dateRange?: { min: string; max: string; period: "week" | "month" };
   block?: Block;
   linkedTask?: LinkedTask;
-  progressTasks: ProgressTask[];
+  chooseLinkedType?: boolean;
+  dialogTitle?: string;
+  progressItems: ProgressItem[];
   defaultMinutes?: number;
   tasks: Task[];
   initialKind?: Type;
@@ -60,11 +64,13 @@ export function BookingForm({
   paused: boolean;
 }) {
   const [kind, setKind] = useState<Type>(
-    linkedTask
+    linkedTask && !chooseLinkedType
       ? linkedTask.estimated_minutes || "recorded_minutes" in linkedTask
         ? "progress"
         : "link"
-      : initialKind,
+      : linkedTask
+        ? "link"
+        : initialKind,
   );
   const [taskId, setTaskId] = useState(linkedTask?.id ?? "");
   const [littleListType, setLittleListType] = useState<"one-off" | "progress">(
@@ -105,7 +111,7 @@ export function BookingForm({
       !task.deleted_at &&
       task.status !== "done",
   );
-  const progressChoices = progressTasks.filter(
+  const progressChoices = progressItems.filter(
     (task) => !task.deleted_at && task.status !== "done",
   );
   const chosen =
@@ -163,6 +169,7 @@ export function BookingForm({
       command = {
         action: "one-off",
         id: key.block,
+        sourceTaskId: linkedTask?.id,
         task: {
           id: key.task,
           title: chosen.title,
@@ -192,6 +199,8 @@ export function BookingForm({
         action: "link",
         id: key.block,
         taskId,
+        sourceTaskId:
+          linkedTask && chooseLinkedType ? linkedTask.id : undefined,
         bookingKind:
           kind === "progress" || littleListType === "progress"
             ? "session"
@@ -219,7 +228,7 @@ export function BookingForm({
         littleListType === "progress" &&
         !readEstimatedEffort(values)
       )
-        throw new Error("Enter the total time needed for this progress task.");
+        throw new Error("Enter the total time needed for this progress item.");
       const parsed = planCommandSchema.safeParse(command);
       if (!parsed.success)
         throw new Error(parsed.error.issues[0]?.message ?? "Check this block.");
@@ -234,7 +243,7 @@ export function BookingForm({
 
   return (
     <PlannerDialog
-      title={block ? "Edit block" : "Add to Planner"}
+      title={block ? "Edit block" : (dialogTitle ?? "Add to Planner")}
       submitLabel={kind === "routine" ? "Save routine" : "Save block"}
       error={error}
       busy={busy}
@@ -340,7 +349,7 @@ export function BookingForm({
           (kind === "progress" && progressSource === "existing")) && (
           <div className={styles.label}>
             <label htmlFor="planner-task-selection">
-              {kind === "link" ? "Little List task" : "Progress task"}
+              {kind === "link" ? "Little List task" : "Progress item"}
             </label>
             <ChoiceMenu
               id="planner-task-selection"
@@ -365,28 +374,41 @@ export function BookingForm({
             )}
           </div>
         )}
-      {kind === "link" && chosen && !block && !linkedTask && (
-        <>
-          <div className={styles.label}>
-            <label htmlFor="planner-little-list-type">Add as</label>
-            <ChoiceMenu
-              id="planner-little-list-type"
-              value={littleListType}
-              menuLabel="Add Little List task as"
-              disabled={busy}
-              options={[
-                { value: "one-off", label: "One-off" },
-                { value: "progress", label: "Progress" },
-              ]}
-              onChange={(value) =>
-                setLittleListType(value as "one-off" | "progress")
-              }
-            />
-          </div>
-          {littleListType === "progress" && <EstimatedEffortFields />}
-        </>
+      {kind === "link" &&
+        chosen &&
+        !block &&
+        (chooseLinkedType || !linkedTask) && (
+          <>
+            <div className={styles.label}>
+              <label htmlFor="planner-little-list-type">Add as</label>
+              <ChoiceMenu
+                id="planner-little-list-type"
+                value={littleListType}
+                menuLabel="Add Little List task as"
+                disabled={busy}
+                options={[
+                  { value: "one-off", label: "One-off" },
+                  { value: "progress", label: "Progress" },
+                ]}
+                onChange={(value) =>
+                  setLittleListType(value as "one-off" | "progress")
+                }
+              />
+            </div>
+            {littleListType === "progress" && <EstimatedEffortFields />}
+          </>
+        )}
+      {linkedTask && (
+        <label className={styles.label} htmlFor="planner-linked-task-title">
+          Title
+          <input
+            id="planner-linked-task-title"
+            className={fields.field}
+            value={linkedTask.title}
+            readOnly
+          />
+        </label>
       )}
-      {linkedTask && <p className={styles.linkedTitle}>{linkedTask.title}</p>}
       {kind === "routine" && !block && (
         <fieldset className={styles.scope}>
           <legend>Repeat on</legend>

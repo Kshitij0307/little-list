@@ -8,12 +8,14 @@ import {
   emptyRoutines,
   moveOccurrenceSchema,
   planStatusSchema,
+  closeRoutineDaySchema,
   routineStateSchema,
   routineStreakSchema,
   deleteRoutineSchema,
   saveRoutineSchema,
   updateOccurrenceStatusSchema,
 } from "./routines";
+import { roadmapSchema, saveRoadmapSchema } from "./roadmap";
 import { endsByMidnight } from "./time-range";
 
 export { homeDate, offsetDate, weekDates } from "./calendar";
@@ -47,6 +49,7 @@ export const bookingSchema = z
 export const blockSchema = z.object({
   id: z.uuid(),
   task_id: z.uuid().nullable(),
+  source_task_id: z.uuid().nullable().optional(),
   title: z.string().nullable(),
   kind: z.enum(["one-off", "session", "commitment"]),
   fixed: z.boolean().optional(),
@@ -61,6 +64,7 @@ export const planSchema = z.object({
   zone: zoneSchema.nullable(),
   blocks: z.array(blockSchema),
   routineState: routineStateSchema.default(emptyRoutines),
+  roadmaps: z.array(roadmapSchema).default([]),
 });
 const linkedTaskSchema = taskSchema.pick({
   id: true,
@@ -70,13 +74,13 @@ const linkedTaskSchema = taskSchema.pick({
   show_in_tasks: true,
   estimated_minutes: true,
 });
-const progressTaskSchema = linkedTaskSchema.extend({
+const progressItemSchema = linkedTaskSchema.extend({
   recorded_minutes: z.number().int().nonnegative(),
 });
 export const planReadSchema = planSchema.extend({
   userId: z.string().nullable(),
   linked: z.array(linkedTaskSchema),
-  effort: z.array(progressTaskSchema).default([]),
+  effort: z.array(progressItemSchema).default([]),
   routineStreaks: z.array(routineStreakSchema).default([]),
 });
 
@@ -93,6 +97,7 @@ export const planCommandSchema = z
       .object({
         action: z.literal("one-off"),
         id: z.uuid(),
+        sourceTaskId: z.uuid().optional(),
         task: createTask.strict(),
         booking: bookingSchema,
         fixed: z.boolean().optional(),
@@ -103,9 +108,18 @@ export const planCommandSchema = z
         action: z.literal("link"),
         id: z.uuid(),
         taskId: z.uuid(),
+        sourceTaskId: z.uuid().optional(),
         bookingKind: z.enum(["one-off", "session"]).optional(),
         booking: bookingSchema,
         fixed: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("progress-create"),
+        taskId: z.uuid(),
+        title: taskFieldsSchema.shape.title,
+        estimatedMinutes: z.number().int().min(1).max(60_000),
       })
       .strict(),
     z
@@ -158,12 +172,25 @@ export const planCommandSchema = z
         version: blockSchema.shape.updated_at,
       })
       .strict(),
+    saveRoadmapSchema,
     deleteRoutineSchema,
+    closeRoutineDaySchema,
     saveRoutineSchema,
     moveOccurrenceSchema,
     updateOccurrenceStatusSchema,
   ])
   .superRefine((command, ctx) => {
+    if (
+      command.action === "link" &&
+      command.sourceTaskId !== undefined &&
+      command.sourceTaskId !== command.taskId
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The scheduled task must match the selected Little List task.",
+        path: ["sourceTaskId"],
+      });
+    }
     if (
       command.action === "status" &&
       command.actualMinutes !== undefined &&
@@ -182,4 +209,4 @@ export type PlanCommand = z.infer<typeof planCommandSchema>;
 export type Booking = z.infer<typeof bookingSchema>;
 export type Block = z.infer<typeof blockSchema>;
 export type LinkedTask = z.infer<typeof linkedTaskSchema>;
-export type ProgressTask = z.infer<typeof progressTaskSchema>;
+export type ProgressItem = z.infer<typeof progressItemSchema>;

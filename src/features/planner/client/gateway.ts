@@ -25,6 +25,7 @@ import {
   routineStateForDates,
   routineStreaksForDate,
 } from "../domain/routines";
+import { roadmapConflict, sameRoadmap } from "../domain/roadmap";
 import { recordedMinutes } from "../domain/effort";
 import { canCompletePlan, futurePlanMessage } from "../domain/completion";
 
@@ -57,7 +58,8 @@ function writeLocal(command: PlanCommand) {
     command.action === "routine-save" ||
     command.action === "routine-move" ||
     command.action === "routine-status" ||
-    command.action === "routine-delete"
+    command.action === "routine-delete" ||
+    command.action === "routine-close-day"
   ) {
     const now = new Date();
     const routineState = applyRoutineCommand(
@@ -113,6 +115,45 @@ function writeLocal(command: PlanCommand) {
     writeLocalNotebook(tasks, { ...plan, blocks });
     return;
   }
+  if (command.action === "roadmap-save") {
+    const current = plan.roadmaps.find(({ id }) => id === command.roadmap.id);
+    if (current && sameRoadmap(current, command.roadmap)) return;
+    if ((current?.revision ?? null) !== command.previous ||
+        current?.revision === command.roadmap.revision)
+      throw new Error(roadmapConflict);
+    const roadmaps = current
+      ? plan.roadmaps.map((entry) => entry.id === current.id ? command.roadmap : entry)
+      : [...plan.roadmaps, command.roadmap];
+    writeLocalNotebook(tasks, { ...plan, roadmaps });
+    return;
+  }
+  if (command.action === "progress-create") {
+    const existingProgressItem = tasks.find(
+      (task) => task.id === command.taskId,
+    );
+    if (existingProgressItem) {
+      if (
+        existingProgressItem.title === command.title &&
+        !existingProgressItem.show_in_tasks &&
+        existingProgressItem.status === "todo" &&
+        !existingProgressItem.deleted_at &&
+        existingProgressItem.estimated_minutes === command.estimatedMinutes
+      )
+        return;
+      throw new Error("This progress item changed. Refresh and try again.");
+    }
+    const input = createTaskSchema.parse({
+      id: command.taskId,
+      title: command.title,
+    });
+    tasks.push({
+      ...makeTask(input, undefined, topRank(tasks, input.status)),
+      show_in_tasks: false,
+      estimated_minutes: command.estimatedMinutes,
+    });
+    writeLocalNotebook(tasks, plan);
+    return;
+  }
   const existing = plan.blocks.find((block) => block.id === command.id);
   const today = homeDate(plan.zone, new Date());
   if (
@@ -120,6 +161,30 @@ function writeLocal(command: PlanCommand) {
     command.action === "link" ||
     command.action === "log-session"
   ) {
+    const sourceTaskId =
+      command.action === "one-off" || command.action === "link"
+        ? command.sourceTaskId
+        : undefined;
+    if (sourceTaskId) {
+      const sourceTask = tasks.find(
+        (task) =>
+          task.id === sourceTaskId &&
+          task.show_in_tasks &&
+          !task.deleted_at &&
+          task.status !== "done",
+      );
+      if (!sourceTask)
+        throw new Error("This Little List task is unavailable for scheduling.");
+      const prior = plan.blocks.find(
+        (block) =>
+          block.id !== command.id &&
+          (block.source_task_id === sourceTaskId ||
+            (block.task_id === sourceTaskId && !block.source_task_id)),
+      );
+      if (prior) throw new Error("This task is already scheduled in Planner.");
+      if (existing?.source_task_id && existing.source_task_id !== sourceTaskId)
+        throw new Error("This booking changed. Refresh and try again.");
+    }
     const linked =
       command.action === "link" || command.action === "log-session";
     const taskId =
@@ -153,6 +218,7 @@ function writeLocal(command: PlanCommand) {
             createdTask.estimated_minutes !==
               (command.task.estimated_minutes ?? null))) ||
         existing.task_id !== taskId ||
+        (existing.source_task_id ?? null) !== (sourceTaskId ?? null) ||
         existing.title !== null ||
         existing.kind !== kind ||
         existing.booking.date !== booking.date ||
@@ -203,6 +269,7 @@ function writeLocal(command: PlanCommand) {
     const block: Block = {
       id: command.id,
       task_id: taskId,
+      ...(sourceTaskId ? { source_task_id: sourceTaskId } : {}),
       title: null,
       kind,
       fixed:
@@ -344,11 +411,13 @@ export function createPlannerGateway(
       date: string | null,
       taskId?: string,
       span: CalendarSpan = "day",
+      includeRoadmaps = false,
     ): Promise<PlanRead> {
       if (mode === "cloud") {
         const params = new URLSearchParams();
         if (date) params.set("date", date);
         if (taskId) params.set("task", taskId);
+        if (includeRoadmaps) params.set("roadmaps", "1");
         if (span !== "day") params.set("span", span);
         return planReadSchema.parse(
           await request(
@@ -368,7 +437,10 @@ export function createPlannerGateway(
         const blocks = taskId
           ? visibleTask
             ? plan.blocks
-                .filter((block) => block.task_id === taskId)
+                .filter(
+                  (block) =>
+                    block.task_id === taskId || block.source_task_id === taskId,
+                )
                 .sort((a, b) => b.booking.date.localeCompare(a.booking.date))
                 .slice(0, 12)
             : []
@@ -402,6 +474,7 @@ export function createPlannerGateway(
         }
         return planReadSchema.parse({
           zone: plan.zone,
+          roadmaps: includeRoadmaps ? plan.roadmaps : [],
           userId: null,
           blocks,
           routineStreaks:

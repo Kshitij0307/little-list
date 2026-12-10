@@ -20,6 +20,8 @@ export function PlannerDialog({
   cancelLabel = "Cancel",
   submitVariant = "default",
   hasChanges = false,
+  footer,
+  hideCloseButton = false,
   children,
   error,
   busy,
@@ -32,6 +34,8 @@ export function PlannerDialog({
   cancelLabel?: string;
   submitVariant?: "default" | "danger";
   hasChanges?: boolean;
+  footer?: ReactNode;
+  hideCloseButton?: boolean;
   children: ReactNode;
   error: string;
   busy: boolean;
@@ -79,16 +83,18 @@ export function PlannerDialog({
               {title}
             </h2>
           </div>
-          <Button
-            aria-label="Close"
-            type="button"
-            size="icon"
-            variant="ghost"
-            disabled={busy}
-            onClick={close}
-          >
-            <X size={18} />
-          </Button>
+          {!hideCloseButton && (
+            <Button
+              aria-label="Close"
+              type="button"
+              size="icon"
+              variant="ghost"
+              disabled={busy}
+              onClick={close}
+            >
+              <X size={18} />
+            </Button>
+          )}
         </header>
         <div className={styles.editorBody}>
           {children}
@@ -99,17 +105,21 @@ export function PlannerDialog({
           )}
         </div>
         <footer className={styles.editorFooter}>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={close}
-          >
-            {cancelLabel}
-          </Button>
-          <Button type="submit" variant={submitVariant} disabled={busy}>
-            {busy ? "Saving…" : submitLabel}
-          </Button>
+          {footer ?? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={close}
+              >
+                {cancelLabel}
+              </Button>
+              <Button type="submit" variant={submitVariant} disabled={busy}>
+                {busy ? "Saving…" : submitLabel}
+              </Button>
+            </>
+          )}
         </footer>
       </form>
     </dialog>

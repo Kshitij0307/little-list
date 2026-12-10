@@ -1,8 +1,12 @@
 .account {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
+}
+.account form {
+  display: flex;
+  margin: 0;
 }
 .center {
   flex: 1;
@@ -92,17 +96,84 @@
   border-radius: 8px;
   line-height: 1.5;
 }
-.email {
+.signOutDialog {
+  --paper-margin: 27px;
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 32px), 430px);
+  max-height: min(90dvh, 620px);
+  margin: auto;
+  padding: 30px 28px 26px 48px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--paper-radius);
+  box-shadow:
+    var(--paper-edges),
+    0 22px 60px #17150f33;
+}
+.signOutDialog::before {
+  position: absolute;
+  inset: 0 auto 0 var(--paper-margin);
+  width: 1px;
+  background: color-mix(in srgb, var(--danger) 35%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.signOutDialog::backdrop {
+  background: rgb(0 0 0 / 58%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.signOutEyebrow {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-size: var(--text-caption);
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+.signOutDialog h2 {
+  margin: 0 0 12px;
+  font-size: var(--text-title);
+  line-height: 1.15;
+}
+.signOutCopy {
+  margin: 0;
   color: var(--muted);
-  font-size: var(--text-small);
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.6;
+}
+.accountAddress {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.signOutActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.signOutActions form {
+  display: flex;
 }
 @media (max-width: 650px) {
-  .email {
-    max-width: clamp(48px, 16vw, 104px);
+  .account {
+    gap: 0;
+  }
+  .account > button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .signOutDialog {
+    --paper-margin: 22px;
+    padding: 27px 18px 22px 40px;
+  }
+  .signOutActions {
+    gap: 6px;
+    margin-top: 20px;
   }
   .card {
     padding: 30px 23px 26px 42px;

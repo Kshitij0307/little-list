@@ -7,7 +7,3 @@
 :global(.dark) .theme-moon {
   display: block;
 }
-
-.theme-check {
-  margin-left: auto;
-}

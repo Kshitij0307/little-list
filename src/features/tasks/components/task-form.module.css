@@ -63,11 +63,37 @@
 }
 .editor-footer {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 14px;
+  margin-top: auto;
+}
+.schedule-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  text-align: center;
+}
+.schedule-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+.schedule-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 @container task-form (max-width: 560px) {
   .editor-grid {

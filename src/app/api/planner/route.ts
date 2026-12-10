@@ -23,7 +23,7 @@ export async function GET(request: Request) {
         params.get("span") ?? (params.get("week") === "1" ? "week" : "day"),
       );
     return NextResponse.json(
-      await readPlanner(date, taskId ?? undefined, span),
+      await readPlanner(date, taskId ?? undefined, span, params.get("roadmaps") === "1"),
       {
         headers: { "Cache-Control": "private, no-store" },
       },

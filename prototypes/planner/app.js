@@ -347,9 +347,9 @@ function entryCard(entry, anytime = false) {
             : entry.sourceTask
               ? "From tasks"
               : "";
-  return `<div class="${anytime ? "anytime-card" : "timeline-card"} ${entry.effortTotal ? "progress-task-card" : ""} ${statusClass}" data-id="${escapeHtml(entry.id)}">
+  return `<div class="${anytime ? "anytime-card" : "timeline-card"} ${entry.effortTotal ? "progress-item-card" : ""} ${statusClass}" data-id="${escapeHtml(entry.id)}">
     <button class="check-button" data-action="done" data-id="${escapeHtml(entry.id)}" aria-label="${entry.status === "done" ? "Undo completion of" : "Mark done"} ${escapeHtml(entry.title)}">${entry.status === "done" ? "✓" : ""}</button>
-    <div class="card-main"><div class="card-title">${escapeHtml(entry.title)}</div><div class="card-meta">${anytime ? "Anytime" : `${formatTime(entry.time)} · ${entry.duration} min`}${entry.effortTotal ? " · Progress task" : ""}${entry.status === "skipped" ? " · Skipped" : entry.status === "moved" ? " · Moved to tomorrow" : ""}${entry.kind === "session" && entry.status === "done" ? ` · ${entry.actualMinutes ?? entry.duration}m recorded` : ""}</div>${entry.effortTotal ? effortHtml(entry) : ""}</div>
+    <div class="card-main"><div class="card-title">${escapeHtml(entry.title)}</div><div class="card-meta">${anytime ? "Anytime" : `${formatTime(entry.time)} · ${entry.duration} min`}${entry.effortTotal ? " · Progress item" : ""}${entry.status === "skipped" ? " · Skipped" : entry.status === "moved" ? " · Moved to tomorrow" : ""}${entry.kind === "session" && entry.status === "done" ? ` · ${entry.actualMinutes ?? entry.duration}m recorded` : ""}</div>${entry.effortTotal ? effortHtml(entry) : ""}</div>
     ${type ? `<span class="chip ${entry.routineId ? "olive" : ""}">${type}</span>` : ""}
     <div class="card-actions"><button class="mini-button" data-action="edit" data-id="${escapeHtml(entry.id)}">Edit</button><button class="mini-button" data-action="skip" data-id="${escapeHtml(entry.id)}">${entry.status === "skipped" ? "Undo" : "Skip"}</button></div></div>`;
 }

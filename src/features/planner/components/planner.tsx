@@ -12,6 +12,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NotebookStatus } from "@/components/notebook-status";
+import { NotebookFooter } from "@/components/notebook-footer";
+import feedbackStyles from "@/components/ui/feedback.module.css";
 import paper from "@/components/ui/paper.module.css";
 import { useTaskContext } from "@/features/tasks/hooks/tasks-provider";
 import { dateOnly } from "@/features/tasks/domain/task";
@@ -29,7 +31,7 @@ import {
   type Block,
   type PlanCommand,
   type PlanRead,
-  type ProgressTask,
+  type ProgressItem,
 } from "../domain/plan";
 import { minutesLabel, recordedMinutes } from "../domain/effort";
 import { AgendaCard, type AgendaOption, type CardAction } from "./agenda-card";
@@ -37,7 +39,8 @@ import { DayCalendar, type CalendarPlacement } from "./day-calendar";
 import { BookingForm } from "./booking-form";
 import { DeleteForm } from "./delete-form";
 import { EffortForm, type EffortEdit } from "./effort-form";
-import { EffortProgress, ProgressTasks } from "./effort-progress";
+import { ProgressItemForm } from "./progress-item-form";
+import { EffortProgress, ProgressItems } from "./effort-progress";
 import { EveningFlow } from "./evening-flow";
 import { RoutineForm } from "./routine-form";
 import { RoutineLibrary, RoutineStreakPanel } from "./routine-panels";
@@ -51,6 +54,7 @@ import {
   tracksRoutineStreak,
   type Occurrence,
   type Routine,
+  type RoutineStatus,
 } from "../domain/routines";
 import styles from "./planner.module.css";
 
@@ -99,6 +103,7 @@ function PlanSummary({
     done: entries.filter((entry) => entry.status === "done").length,
     open: entries.filter((entry) => entry.status === "open").length,
     skipped: entries.filter((entry) => entry.status === "skipped").length,
+    excused: entries.filter((entry) => entry.status === "excused").length,
   };
   const dayGroups = new Map<string, AgendaEntry[]>();
   if (groupByDay) {
@@ -120,11 +125,13 @@ function PlanSummary({
             : "A fresh page"}
       </h2>
       <div className={styles.summaryCounts}>
-        {(["done", "open", "skipped"] as const).map((status) => (
-          <span key={status}>
-            <b>{counts[status]}</b> {status}
-          </span>
-        ))}
+        {(["done", "open", "skipped", "excused"] as const)
+          .filter((status) => status !== "excused" || counts.excused > 0)
+          .map((status) => (
+            <span key={status}>
+              <b>{counts[status]}</b> {status}
+            </span>
+          ))}
       </div>
       {entries.length > 0 && (
         <details className={styles.dayReview}>
@@ -143,7 +150,7 @@ function PlanSummary({
                     {dayEntries.map((entry) => (
                       <li key={entry.id}>
                         <strong>{labelFor(entry)}</strong>
-                        <span>{entry.status}</span>
+                        <span>{statusLabel(entry.status)}</span>
                       </li>
                     ))}
                   </ul>
@@ -155,7 +162,7 @@ function PlanSummary({
               {entries.map((entry) => (
                 <li key={entry.id}>
                   <strong>{labelFor(entry)}</strong>
-                  <span>{entry.status}</span>
+                  <span>{statusLabel(entry.status)}</span>
                 </li>
               ))}
             </ul>
@@ -164,6 +171,10 @@ function PlanSummary({
       )}
     </section>
   );
+}
+
+function statusLabel(status: AgendaEntry["status"]) {
+  return status === "excused" ? "Excused · streak kept" : status;
 }
 
 export function Planner() {
@@ -203,7 +214,7 @@ export function Planner() {
   }>();
   const [revision, refresh] = useState(0);
   const [editor, setEditor] = useState<
-    Block | { task: ProgressTask } | "add" | null
+    Block | { item: ProgressItem } | "add" | "progress" | null
   >(null);
   const [effortEditor, setEffortEditor] = useState<EffortEdit | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgendaEntry | null>(null);
@@ -282,7 +293,7 @@ export function Planner() {
     view === "review"
       ? "Weekly review"
       : view === "progress"
-        ? "Progress tasks"
+        ? "Progress"
         : view === "routines"
           ? "Your routines"
           : view === "week"
@@ -468,9 +479,11 @@ export function Planner() {
                 ? "Planner updated."
                 : command.action === "finish"
                   ? "Task finished."
-                  : command.action === "log-session"
-                    ? "Time logged."
-                    : "Plan saved.",
+                  : command.action === "progress-create"
+                    ? "Added to progress."
+                    : command.action === "log-session"
+                      ? "Time logged."
+                      : "Plan saved.",
       );
       refresh((current) => current + 1);
       if (
@@ -505,10 +518,10 @@ export function Planner() {
     if (prefill) goToDate(requested ?? null);
   }
 
-  async function finishTask(task: ProgressTask) {
-    if (!task.show_in_tasks) {
-      await apply({ action: "finish", taskId: task.id });
-    } else if (await updateTask(task.id, { status: "done" }, "Task finished")) {
+  async function finishProgressItem(item: ProgressItem) {
+    if (!item.show_in_tasks) {
+      await apply({ action: "finish", taskId: item.id });
+    } else if (await updateTask(item.id, { status: "done" }, "Task finished")) {
       setNotice("Task finished.");
       refresh((current) => current + 1);
     } else {
@@ -545,30 +558,32 @@ export function Planner() {
   const unfinished = entries.filter(
     (entry) => entry.status === "open" && today && entry.booking.date < today,
   );
-  const effortTasks = canRead ? plan.data.effort : [];
+  const progressItems = canRead ? plan.data.effort : [];
   const plannedSession =
-    editor && editor !== "add" && "task" in editor ? editor.task : undefined;
-  const suggestedMinutes = (task: ProgressTask) =>
+    editor && editor !== "add" && editor !== "progress" && "item" in editor
+      ? editor.item
+      : undefined;
+  const suggestedMinutes = (item: ProgressItem) =>
     Math.min(
       30,
-      Math.max(0, (task.estimated_minutes ?? 0) - task.recorded_minutes),
+      Math.max(0, (item.estimated_minutes ?? 0) - item.recorded_minutes),
     ) || 30;
-  const renderProgressTasks = () =>
+  const renderProgressItems = () =>
     today ? (
-      <ProgressTasks
-        tasks={effortTasks}
+      <ProgressItems
+        items={progressItems}
         busy={busy || tasksBusy}
-        plan={(task) => setEditor({ task })}
-        log={(task) =>
+        plan={(item) => setEditor({ item })}
+        log={(item) =>
           setEffortEditor({
             kind: "log",
-            task,
+            task: item,
             date: today,
-            minutes: suggestedMinutes(task),
+            minutes: suggestedMinutes(item),
           })
         }
-        edit={(task) => setEffortEditor({ kind: "estimate", task })}
-        finish={(task) => void finishTask(task)}
+        edit={(item) => setEffortEditor({ kind: "estimate", task: item })}
+        finish={(item) => void finishProgressItem(item)}
       />
     ) : null;
   const linked = (block: AgendaEntry) => {
@@ -599,6 +614,8 @@ export function Planner() {
       total: number;
       done: number;
       skipped: number;
+      excused: number;
+      statuses: AgendaEntry["status"][];
     }
   >();
   for (const entry of entries) {
@@ -607,10 +624,14 @@ export function Planner() {
         total: 0,
         done: 0,
         skipped: 0,
+        excused: 0,
+        statuses: [],
       };
       count.total += 1;
       if (entry.status === "done") count.done += 1;
       if (entry.status === "skipped") count.skipped += 1;
+      if (entry.status === "excused") count.excused += 1;
+      count.statuses.push(entry.status);
       monthCounts.set(entry.booking.date, count);
     }
   }
@@ -673,7 +694,7 @@ export function Planner() {
       .map(labelFor);
   };
 
-  function recordStatus(block: AgendaEntry, status: Block["status"]) {
+  function recordStatus(block: AgendaEntry, status: RoutineStatus) {
     const focusId = `planner-entry-${block.id}`;
     if (block.kind === "routine") {
       return apply(
@@ -688,6 +709,8 @@ export function Planner() {
         focusId,
       );
     }
+    if (status === "excused")
+      throw new Error("Only tracked routine occurrences can be excused.");
     return apply(
       {
         action: "status",
@@ -741,7 +764,9 @@ export function Planner() {
                 : "Mark done"
               : block.status === "skipped"
                 ? "Undo skip"
-                : "Undo done",
+                : block.status === "excused"
+                  ? "Undo excuse"
+                  : "Undo done",
             run: () =>
               open && isSession
                 ? setEffortEditor({ kind: "actual", block, title: label })
@@ -751,6 +776,8 @@ export function Planner() {
     if (editable) {
       if (open) actions.push("Move");
       if (open && !review) actions.push("Skip");
+      if (open && !review && isTrackedRoutine(block))
+        actions.push("Excuse this time");
       if (sessionReady && block.status === "done")
         actions.push("Edit recorded time");
       actions.push("Delete…");
@@ -761,6 +788,8 @@ export function Planner() {
           return editBlock(block);
         case "Skip":
           return void recordStatus(block, "skipped");
+        case "Excuse this time":
+          return void recordStatus(block, "excused");
         case "Edit recorded time":
           if (isSession)
             setEffortEditor({ kind: "actual", block, title: label });
@@ -771,7 +800,7 @@ export function Planner() {
       }
     }
     const effort =
-      tracked && effortTasks.find((item) => item.id === block.task_id);
+      tracked && progressItems.find((item) => item.id === block.task_id);
     const detail = [
       block.booking.time ? null : "Anytime",
       minutesLabel(block.booking.minutes),
@@ -783,7 +812,9 @@ export function Planner() {
           : "Done"
         : block.status === "skipped"
           ? "Skipped"
-          : null,
+          : block.status === "excused"
+            ? "Excused · streak kept"
+            : null,
       review
         ? "Needs review · " +
           (task?.status === "done" && !task.deleted_at
@@ -826,7 +857,7 @@ export function Planner() {
         detail={detail}
         active={view === "today" && block === next}
         streak={view === "today" ? streak : undefined}
-        progress={effort ? <EffortProgress task={effort} /> : undefined}
+        progress={effort ? <EffortProgress item={effort} /> : undefined}
         chooseAction={chooseAction}
         actions={actions}
         primary={primary}
@@ -1044,6 +1075,16 @@ export function Planner() {
                           completed blocks ·{" "}
                           {entries.filter((e) => e.status === "skipped").length}{" "}
                           skipped
+                          {entries.some((e) => e.status === "excused") && (
+                            <>
+                              {" · "}
+                              {
+                                entries.filter((e) => e.status === "excused")
+                                  .length
+                              }{" "}
+                              excused · streak kept
+                            </>
+                          )}
                         </p>
                       </section>
                       <RoutineStreakPanel
@@ -1074,9 +1115,9 @@ export function Planner() {
                       )}
                     </section>
                   </div>
-                  {effortTasks.length > 0 && (
+                  {progressItems.length > 0 && (
                     <div className={styles.reviewProgress}>
-                      {renderProgressTasks()}
+                      {renderProgressItems()}
                     </div>
                   )}
                 </>
@@ -1095,17 +1136,17 @@ export function Planner() {
                     <Button
                       variant="outline"
                       disabled={busy}
-                      onClick={() => setEditor("add")}
+                      onClick={() => setEditor("progress")}
                     >
                       <Plus size={16} />
-                      Add progress task
+                      Add to progress
                     </Button>
                   </div>
-                  {effortTasks.length > 0 ? (
-                    renderProgressTasks()
+                  {progressItems.length > 0 ? (
+                    renderProgressItems()
                   ) : (
                     <section className={styles.panel}>
-                      <p>No progress tasks yet. Add one to track time spent.</p>
+                      <p>Nothing to track yet. Add an item to get started.</p>
                     </section>
                   )}
                 </div>
@@ -1317,6 +1358,9 @@ export function Planner() {
                         </Button>
                       </div>
                       <DayCalendar
+                        focusKey={day === today ? day : undefined}
+                        focusTime={day === today ? currentTime : undefined}
+                        focusItemId={day === today ? next?.id : undefined}
                         items={blocks
                           .filter(
                             (
@@ -1379,11 +1423,13 @@ export function Planner() {
             </>
           )
         )}
-        <div className={styles.notebookFooter}>
-          <span className={styles.saveStatus} role="status">
-            {busy ? (
+        <NotebookFooter
+          bleed
+          alignEnd={view === "progress"}
+          status={
+            busy ? (
               <>
-                <LoaderCircle size={13} className={styles.spinning} />
+                <LoaderCircle size={13} className={feedbackStyles.spin} />
                 Saving…
               </>
             ) : notice ? (
@@ -1391,17 +1437,28 @@ export function Planner() {
                 <Check size={14} />
                 {notice}
               </>
-            ) : null}
-          </span>
-          <span>Every small step counts.</span>
-        </div>
+            ) : null
+          }
+          note="Every small step counts."
+        />
       </section>
-      {day && zone && (editor || prefill) && (
+      {day && zone && editor === "progress" && (
+        <ProgressItemForm
+          busy={busy}
+          paused={privatePaused}
+          save={save}
+          close={closeEditor}
+        />
+      )}
+      {day && zone && ((editor && editor !== "progress") || prefill) && (
         <BookingForm
           key={
             prefill
               ? selectedTask?.id
-              : editor && editor !== "add" && "id" in editor
+              : editor &&
+                  editor !== "add" &&
+                  editor !== "progress" &&
+                  "id" in editor
                 ? editor.id
                 : (plannedSession?.id ?? "new")
           }
@@ -1412,12 +1469,15 @@ export function Planner() {
             plannedSession ? suggestedMinutes(plannedSession) : undefined
           }
           block={
-            editor && editor !== "add" && "booking" in editor
+            editor &&
+            editor !== "add" &&
+            editor !== "progress" &&
+            "booking" in editor
               ? editor
               : undefined
           }
           tasks={tasks}
-          progressTasks={effortTasks}
+          progressItems={progressItems}
           initialKind={
             view === "routines"
               ? "routine"

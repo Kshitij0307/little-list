@@ -16,6 +16,7 @@
 
 ## Preferred design direction
 
+- Keep footers at the bottom of their owning page, notebook, or editor across Tasks and Planner, including empty and short-content states on phones and laptops. Use a column flex/grid layout with a growing content area or automatic top margin; long content must push the footer down naturally. Do not leave blank notebook space below a footer or use a fixed overlay that covers content. Dialog action footers stay outside the scrolling body at the bottom of the dialog. Apply this rule to shared components and every tab, rather than adding page-specific exceptions.
 - Keep current and future pages part of the same calm, refined notebook interface. The approved login is the visual reference: warm paper, a subtle notebook margin, layered paper edges, restrained borders, and generous but purposeful spacing. Use paper details on primary notebook and page-state surfaces; do not repeat them around every row, field, or button.
 - Use the shared theme tokens in `src/app/globals.css`: warm cream and olive in light mode, warm charcoal and sage in dark mode. Support light, dark, and system themes from the start. Avoid unrelated palettes, glossy effects, heavy shadows, or decorative gradients.
 - Use regular-weight serif typography for prominent page headings and readable sans-serif text for controls, labels, and task content. Keep typography, corner radii, icon sizes, spacing, and button treatments consistent across related components.
@@ -37,10 +38,12 @@
 
 ## Interaction quality and regression prevention
 
+- Validate both SQL and PL/pgSQL grammar when changing migrations: parsing the outer SQL alone does not validate quoted function bodies. Parenthesize SQL CASE expressions inside PL/pgSQL IF conditions so an inner THEN cannot terminate the condition early.
 - Bind private Planner writes to the account that opened the notebook and verify that account again on the server. A pending save must not create records under an account signed in midway through the flow.
 - Derive retry IDs from the full source and destination identities; do not combine dates with XOR, which can cycle during consecutive carries. Reusing a change ID with different saved details must produce a conflict rather than silently succeed.
 - Run Next.js builds and type generation sequentially because they share generated files in `.next`; concurrent runs can remove types while another check reads them.
 - Match routine history by routine ID and original occurrence date. Occurrence revision IDs change on edits and completion and must not be compared with schedule revision IDs to decide whether history counts.
+- Calculate routine streaks only from closed days. Recent unclosed days remain pending, while older unclosed days count as missed even if a completion was recorded.
 - Keep Planner selections and open drafts tied to absolute dates. A clock rollover may update relative labels and current-day indicators, but must not retarget an open page, review, or form; cover midnight and period boundaries in regression checks.
 - Proactively check interaction quality when adding or changing UI; do not wait for the user to report inconsistencies. Review related uses of a shared component, including main tasks and subtasks, and fix the shared cause where possible.
 - Match cursor feedback to actual behavior: enabled clickable controls and checkbox labels should show a hand cursor; disabled controls should show an unavailable cursor and must not respond or display active hover styling. Keep text-entry cursors on editable text fields. Do not make non-clickable row spacing look clickable.
@@ -65,3 +68,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
